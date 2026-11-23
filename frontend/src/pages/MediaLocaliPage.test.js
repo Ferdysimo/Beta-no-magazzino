@@ -104,12 +104,12 @@ describe('MediaLocaliPage mobile table', () => {
     expect(revenueButton.getAttribute('aria-pressed')).toBe('true');
     expect(container.textContent).toContain('Fatturato - vendita piatti e bevande');
     expect(container.textContent).not.toContain('Valori espressi in euro');
-    expect(container.textContent).toContain('1234,50');
-    expect(container.textContent).toContain('1100,50');
-    expect(container.textContent).toContain('6600,75');
+    expect(container.textContent).toContain('1235');
+    expect(container.textContent).toContain('1101');
+    expect(container.textContent).toContain('6601');
     expect(container.textContent).toContain('2000');
-    expect(container.textContent).not.toContain('2000,00');
-    expect(container.textContent).not.toContain('2200,00');
+    expect(container.textContent).not.toContain(',50');
+    expect(container.textContent).not.toContain(',75');
     expect(container.textContent).not.toContain('SCARICA EXCEL');
   });
 });

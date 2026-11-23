@@ -151,12 +151,9 @@ const MediaLocaliPage = () => {
           );
           const formatValue = (value) => {
             const numericValue = Number(value);
-            const hasCents = isRevenue
-              && Math.abs(numericValue - Math.round(numericValue)) > 0.000001;
-            const fractionDigits = hasCents ? 2 : 0;
             return numericValue.toLocaleString('it-IT', {
-              minimumFractionDigits: fractionDigits,
-              maximumFractionDigits: fractionDigits,
+              minimumFractionDigits: 0,
+              maximumFractionDigits: 0,
             });
           };
 

@@ -179,6 +179,15 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
 ### [2026-11-23] - Codex (OpenAI)
+**Tipo**: UX | Numeri | fatturato | arrotondamento | test
+**File toccati**:
+- `/app/frontend/src/pages/{MediaLocaliPage,MediaLocaliPage.test}.js`
+- `/app/memory/CHANGELOG_MULTI_AGENT.md`
+**Descrizione**: La modalita `Fatturato` mostra ora esclusivamente importi arrotondati all'euro piu vicino, senza centesimi, sia nelle celle giornaliere sia nelle medie e nei totali. Il calcolo sottostante conserva i valori precisi: l'arrotondamento riguarda soltanto la visualizzazione.
+**Testato**: ✅ si (metodo: test mirati MediaLocali passati; suite frontend completa -> 98 passed; build React produzione riuscita con soli warning Hook preesistenti; `git diff --check`).
+**Note per il prossimo agente**: Non arrotondare i dati restituiti dal backend o le medie prima del calcolo; applicare l'arrotondamento solo durante la formattazione finale della tabella.
+
+### [2026-11-23] - Codex (OpenAI)
 **Tipo**: UX | Numeri | fatturato | formattazione | test
 **File toccati**:
 - `/app/frontend/src/pages/{MediaLocaliPage,MediaLocaliPage.test}.js`
