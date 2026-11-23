@@ -87,9 +87,6 @@ const MediaLocaliPage = () => {
                   ? 'Numeri - report totali di giornata'
                   : 'Fatturato - vendita piatti e bevande'}
               </h1>
-              {viewMode === 'revenue' && (
-                <p className="text-xs sm:text-sm text-gray-500 mt-1">Valori espressi in euro</p>
-              )}
             </div>
             {viewMode === 'numbers' && (
               <button
@@ -152,10 +149,16 @@ const MediaLocaliPage = () => {
             (sum, loc) => sum + displayedAverages[loc],
             0
           );
-          const formatValue = (value) => Number(value).toLocaleString('it-IT', {
-            minimumFractionDigits: isRevenue ? 2 : 0,
-            maximumFractionDigits: isRevenue ? 2 : 0,
-          });
+          const formatValue = (value) => {
+            const numericValue = Number(value);
+            const hasCents = isRevenue
+              && Math.abs(numericValue - Math.round(numericValue)) > 0.000001;
+            const fractionDigits = hasCents ? 2 : 0;
+            return numericValue.toLocaleString('it-IT', {
+              minimumFractionDigits: fractionDigits,
+              maximumFractionDigits: fractionDigits,
+            });
+          };
 
           return (
             <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">

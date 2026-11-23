@@ -178,6 +178,15 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 ## 📋 LOG MODIFICHE / CHANGE LOG
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
+### [2026-11-23] - Codex (OpenAI)
+**Tipo**: UX | Numeri | fatturato | formattazione | test
+**File toccati**:
+- `/app/frontend/src/pages/{MediaLocaliPage,MediaLocaliPage.test}.js`
+- `/app/memory/CHANGELOG_MULTI_AGENT.md`
+**Descrizione**: Ripulita la formattazione della modalita `Fatturato`: gli importi interi non mostrano piu i centesimi inutili (es. `1.200` invece di `1.200,00`), mentre gli importi con centesimi continuano a mostrarli (es. `1.200,50`). La regola vale per giornate, medie e totali. Rimossa inoltre la dicitura ridondante `Valori espressi in euro` sotto al titolo.
+**Testato**: ✅ si (metodo: suite frontend completa -> 98 passed; build React produzione riuscita con soli warning Hook preesistenti; `git diff --check`).
+**Note per il prossimo agente**: Conservare fino a due decimali soltanto quando significativi; la modalita `Numeri` resta senza decimali.
+
 ### [2026-11-20] - Codex (OpenAI)
 **Tipo**: feature | Numeri | Report | fatturato | test
 **File toccati**:
