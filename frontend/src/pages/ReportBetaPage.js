@@ -268,6 +268,8 @@ const ReportBetaPageInner = () => {
     && effectiveRestaurant?.id === urlRid
     ? (effectiveRestaurant.location || effectiveRestaurant.username || '')
     : '';
+  const showAdminLiveRevenue = restaurant?.role === 'admin'
+    && String(restaurant?.username || '').trim().toLowerCase() === 'admin';
   const [pasteText, setPasteText] = useState('');
   const [cash, setCash] = useState({});
   const [manualPrices, setManualPrices] = useState({});
@@ -1213,9 +1215,21 @@ const ReportBetaPageInner = () => {
       >
         {/* Titolo compatto */}
         <div className="flex items-center justify-between mb-2 gap-3 flex-wrap">
-          <h1 className="font-heading text-base sm:text-xl font-bold text-gray-900 uppercase tracking-wide">
-            Report
-          </h1>
+          <div className="flex items-center gap-3 flex-wrap">
+            <h1 className="font-heading text-base sm:text-xl font-bold text-gray-900 uppercase tracking-wide">
+              Report
+            </h1>
+            {showAdminLiveRevenue && (
+              <div
+                data-testid="admin-live-revenue"
+                aria-live="polite"
+                className="inline-flex items-baseline gap-1.5 rounded-md border border-yellow-400 bg-yellow-50 px-3 py-1 text-sm text-gray-900"
+              >
+                <span className="font-semibold">Fatturato:</span>
+                <strong className="text-base tabular-nums">€{fmtEur(pasteAnalysis.totalEuro + bevTotalInc)}</strong>
+              </div>
+            )}
+          </div>
           <button
             data-testid="back-home"
             onClick={() => navigate('/home')}

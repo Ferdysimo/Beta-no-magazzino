@@ -138,6 +138,10 @@ anonimo, locale, magazzino, Federico, Admin e Simone.
   tecnico. Corpo e header devono concordare; un autosalvataggio gia accodato
   conserva il locale selezionato al momento della modifica e viene rifiutato se
   il contesto cambia in modo incoerente.
+- Soltanto l'account tecnico `Admin` mostra nell'intestazione del Report il
+  `Fatturato` live, calcolato come vendita piatti piu vendita bevande. Il ruolo
+  admin di Simone non abilita questa voce; gli altri utenti continuano a vedere
+  i singoli totali gia presenti nel Report.
 - Aprire due schede su locali diversi non deve causare scritture incrociate.
 - Gli account non vengono creati o resettati automaticamente all'avvio.
 - Gli account privilegiati si gestiscono con il comando offline

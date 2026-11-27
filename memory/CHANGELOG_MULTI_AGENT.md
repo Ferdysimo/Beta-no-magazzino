@@ -178,6 +178,15 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 ## 📋 LOG MODIFICHE / CHANGE LOG
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
+### [2026-11-27] - Codex (OpenAI)
+**Tipo**: feature | Report | account Admin | fatturato live | test
+**File toccati**:
+- `/app/frontend/src/pages/{ReportBetaPage,ReportBetaPage.test}.js`
+- `/app/memory/{PRD,CHANGELOG_MULTI_AGENT}.md`
+**Descrizione**: Aggiunta nell'intestazione del Report la voce `Fatturato`, visibile esclusivamente quando l'account autenticato ha ruolo `admin` e username `Admin`. Il valore si aggiorna insieme al Report e somma vendita piatti e vendita bevande, riusando gli stessi totali gia impiegati per il Cash Sera. Simone, Federico e gli account dei locali non vedono la nuova voce.
+**Testato**: ✅ si (metodo: 10 test mirati Report passati, inclusa matrice Admin/Simone/locale; suite frontend completa -> 101 passed; build React produzione riuscita con soli warning Hook preesistenti; `git diff --check`).
+**Note per il prossimo agente**: Il vincolo su username e ruolo e intenzionale: non ampliare la visibilita a tutti gli admin. Non duplicare la formula del fatturato fuori dai totali gia calcolati da `pasteAnalysis` e `bevTotalInc`.
+
 ### [2026-11-23] - Codex (OpenAI)
 **Tipo**: UX | Numeri | fatturato | arrotondamento | test
 **File toccati**:

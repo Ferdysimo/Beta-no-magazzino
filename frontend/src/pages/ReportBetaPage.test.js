@@ -277,4 +277,59 @@ describe('ReportBetaPage storico in sola lettura', () => {
     expect(preview.textContent).toContain('60,00');
     expect(axios.put).not.toHaveBeenCalled();
   });
+
+  test('mostra il fatturato live soltanto all account Admin', async () => {
+    mockUseAuth.mockReturnValue({
+      token: 'token-admin',
+      canImpersonate: true,
+      restaurant: {
+        id: 'admin-id',
+        username: 'Admin',
+        location: 'Amministrazione',
+        role: 'admin',
+      },
+      effectiveRestaurant: {
+        id: 'flaminio-id',
+        username: 'Flaminio',
+        location: 'Flaminio',
+        role: 'restaurant',
+      },
+      selectRestaurant: jest.fn(),
+    });
+
+    await renderPage();
+
+    const revenue = container.querySelector('[data-testid="admin-live-revenue"]');
+    expect(revenue).not.toBeNull();
+    expect(revenue.textContent).toContain('Fatturato:');
+    expect(revenue.textContent).toContain('€24,00');
+  });
+
+  test('non mostra il fatturato privilegiato ai locali', async () => {
+    await renderPage();
+    expect(container.querySelector('[data-testid="admin-live-revenue"]')).toBeNull();
+  });
+
+  test('non mostra il fatturato privilegiato a Simone', async () => {
+    mockUseAuth.mockReturnValue({
+      token: 'token-simone',
+      canImpersonate: true,
+      restaurant: {
+        id: 'simone-id',
+        username: 'Simone',
+        location: 'Amministrazione',
+        role: 'admin',
+      },
+      effectiveRestaurant: {
+        id: 'flaminio-id',
+        username: 'Flaminio',
+        location: 'Flaminio',
+        role: 'restaurant',
+      },
+      selectRestaurant: jest.fn(),
+    });
+
+    await renderPage();
+    expect(container.querySelector('[data-testid="admin-live-revenue"]')).toBeNull();
+  });
 });
