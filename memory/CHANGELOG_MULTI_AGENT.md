@@ -179,6 +179,17 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
 ### [2026-12-02] - Codex (OpenAI)
+**Tipo**: bugfix | Analisi mensile | Excel | intestazioni
+**File toccati**:
+- `/app/backend/app/services/analysis.py`
+- `/app/backend/tests/test_report_backend_totals.py`
+- `/app/memory/PRD.md`
+- `/app/memory/CHANGELOG_MULTI_AGENT.md`
+**Descrizione**: Corretta l'intestazione della colonna collegata al campo Report `sat` nell'Excel Analisi: viene ora mostrata come `SAT`, coerentemente con Satispay e con la pagina Report, invece dell'errata etichetta `BP elett`. La distinta colonna `Buoni Pasto`, collegata al campo `bp`, resta invariata; formule, valori storici e totali non cambiano.
+**Testato**: si (metodo: `backend/.venv/Scripts/python.exe -m pytest backend/tests/test_report_backend_totals.py::test_analysis_locale_sheet_preserves_report_formulas_and_comments backend/tests/test_report_backend_totals.py::test_analysis_locale_sheet_matches_reference_structure_and_style -q`, 2 test superati; `git diff --check`).
+**Note per il prossimo agente**: `sat` identifica Satispay; non riutilizzarlo come buono pasto elettronico. `bp` resta il campo separato dei buoni pasto.
+
+### [2026-12-02] - Codex (OpenAI)
 **Tipo**: bugfix | magazzino | inventario | protezione saldi
 **File toccati**:
 - `/app/backend/app/routers/warehouse.py`

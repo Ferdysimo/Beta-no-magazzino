@@ -260,7 +260,7 @@ ANALYSIS_CASH_EXPORT_COLUMNS = [
     ("delv", "Deliveroo"),
     ("bp", "Buoni Pasto"),
     ("pos", "POS"),
-    ("sat", "BP elett"),
+    ("sat", "SAT"),
     ("ft", "FT"),
     ("sp05", "€ 0,5"),
     ("sp1", "€ 1"),

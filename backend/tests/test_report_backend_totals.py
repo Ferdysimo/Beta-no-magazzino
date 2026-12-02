@@ -878,6 +878,8 @@ def test_analysis_locale_sheet_preserves_report_formulas_and_comments():
     ws = wb["Flaminio"]
     headers = [cell.value for cell in ws[7]]
     groups = [cell.value for cell in ws[6]]
+    assert "SAT" in headers
+    assert "BP elett" not in headers
     ft_col = headers.index("FT") + 1
     ft_cell = ws.cell(8, ft_col)
     bp_cell = ws.cell(8, headers.index("Buoni Pasto") + 1)

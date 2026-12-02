@@ -365,6 +365,10 @@ dell'Excel. Il workbook generato contiene:
   approvato;
 - righe di totale mensile per separare e sommare i mesi.
 
+Nella sezione cash, il campo `sat` del Report e Satispay e viene esportato con
+l'intestazione `SAT`; non deve essere etichettato come buono pasto elettronico.
+La colonna `Buoni Pasto` corrisponde invece al distinto campo `bp`.
+
 La vecchia colonna `Spicci aperti / portati` non viene esportata: i campi
 elementari degli spicci restano invariati e continuano a partecipare ai calcoli
 previsti dal modello.
