@@ -422,6 +422,14 @@ saldo risultante. Locali, Magazziniere e Federico non possono eseguire questa
 operazione. `Analisi magazzino` espone gli scarti come ultima colonna e li somma
 per prodotto nel periodo selezionato.
 
+La protezione generale dello stock e progressiva per non bloccare i prodotti
+che possiedono gia un saldo storico negativo. Finche un prodotto resta sotto
+zero, carichi e uscite continuano a essere registrabili; appena il saldo torna a
+zero o positivo, evasione richieste e modifica/cancellazione dei carichi non
+possono piu riportarlo sotto zero. Il controllo viene eseguito prima delle
+operazioni con piu prodotti e nuovamente nell'aggiornamento atomico del singolo
+saldo, restituendo un conflitto con quantita disponibile e richiesta.
+
 Richieste merce:
 
 ```text

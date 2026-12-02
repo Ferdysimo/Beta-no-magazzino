@@ -178,6 +178,17 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 ## 📋 LOG MODIFICHE / CHANGE LOG
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
+### [2026-12-02] - Codex (OpenAI)
+**Tipo**: bugfix | magazzino | inventario | protezione saldi
+**File toccati**:
+- `/app/backend/app/routers/warehouse.py`
+- `/app/backend/tests/test_warehouse_negative_stock_guard.py`
+- `/app/memory/PRD.md`
+- `/app/memory/CHANGELOG_MULTI_AGENT.md`
+**Descrizione**: Aggiunta la protezione progressiva dell'inventario centrale. I prodotti che possiedono gia un saldo negativo restano movimentabili per non bloccare l'operativita; appena tornano a zero o positivi, evasione richieste e modifica/cancellazione carichi non possono piu portarli sotto zero. Le operazioni multi-prodotto fanno un controllo preventivo e il singolo decremento ripete il vincolo nell'aggiornamento atomico, mostrando prodotto, disponibilita e quantita richiesta in caso di blocco.
+**Testato**: si (metodo: `backend/.venv/Scripts/python.exe -m pytest backend/tests/test_warehouse_negative_stock_guard.py backend/tests/test_warehouse_waste.py -q`, 9 test superati; `python -m py_compile backend/app/routers/warehouse.py backend/tests/test_warehouse_negative_stock_guard.py`).
+**Note per il prossimo agente**: Non trasformare questa regola in un blocco retroattivo dei saldi gia negativi. Il vincolo scatta per ogni prodotto quando raggiunge almeno zero; lo scarto Admin conserva il proprio controllo piu restrittivo gia esistente.
+
 ### [2026-11-27] - Codex (OpenAI)
 **Tipo**: feature | Report | account Admin | fatturato live | test
 **File toccati**:

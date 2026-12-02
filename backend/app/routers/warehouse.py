@@ -965,6 +965,14 @@ async def evade_richiesta(richiesta_id: str, token_data: dict = Depends(verify_t
     if doc.get("status") != "pending":
         raise HTTPException(status_code=400, detail="La richiesta non è in stato 'pending'")
 
+    stock_deltas: Dict[str, int] = {}
+    for item in doc.get("items", []):
+        qty = int(item.get("quantity", 0))
+        if qty:
+            product_id = item["product_id"]
+            stock_deltas[product_id] = stock_deltas.get(product_id, 0) - qty
+    await _ensure_stock_deltas_allowed(stock_deltas)
+
     # Decrement stock atomically + log movement
     for item in doc.get("items", []):
         qty = int(item.get("quantity", 0))
@@ -1095,6 +1103,37 @@ async def delete_richiesta(richiesta_id: str, token_data: dict = Depends(verify_
 
 # ---- Stock movements ledger ----
 # Every change to products.quantity is logged in `stock_movements` for audit.
+async def _ensure_stock_deltas_allowed(deltas: Dict[str, int]) -> None:
+    """Block a non-negative stock from becoming negative.
+
+    Historical negative balances are deliberately grandfathered: movements can
+    still be registered while a product is below zero. As soon as its balance
+    returns to zero or above, this guard prevents every later subtraction from
+    crossing below zero again.
+    """
+    for product_id, raw_delta in deltas.items():
+        delta = int(raw_delta)
+        if delta >= 0:
+            continue
+        product = await db.products.find_one(
+            {"id": product_id},
+            {"_id": 0, "name": 1, "quantity": 1},
+        )
+        if not product:
+            continue
+        current = int(product.get("quantity", 0) or 0)
+        if current >= 0 and current + delta < 0:
+            requested = abs(delta)
+            name = product.get("name") or "Prodotto"
+            raise HTTPException(
+                status_code=409,
+                detail=(
+                    f"Stock insufficiente per {name}: disponibili {current}, "
+                    f"richiesti {requested}. L'inventario non può tornare negativo."
+                ),
+            )
+
+
 async def _apply_stock_delta(
     product_id: str,
     delta: int,
@@ -1116,12 +1155,37 @@ async def _apply_stock_delta(
     """
     if delta == 0:
         return None
+    query: Dict = {"id": product_id}
+    if delta < 0:
+        # Existing negative balances remain operable until they are restored.
+        # For balances already at zero or above, require enough stock in the
+        # same atomic update so concurrent requests cannot cross below zero.
+        query["$or"] = [
+            {"quantity": {"$lt": 0}},
+            {"quantity": {"$gte": abs(int(delta))}},
+        ]
     updated = await db.products.find_one_and_update(
-        {"id": product_id},
+        query,
         {"$inc": {"quantity": int(delta)}},
         return_document=True,
         projection={"_id": 0, "quantity": 1, "name": 1},
     )
+    if not updated and delta < 0:
+        product = await db.products.find_one(
+            {"id": product_id},
+            {"_id": 0, "name": 1, "quantity": 1},
+        )
+        if product:
+            current = int(product.get("quantity", 0) or 0)
+            if current >= 0 and current + int(delta) < 0:
+                name = product.get("name") or "Prodotto"
+                raise HTTPException(
+                    status_code=409,
+                    detail=(
+                        f"Stock insufficiente per {name}: disponibili {current}, "
+                        f"richiesti {abs(int(delta))}. L'inventario non può tornare negativo."
+                    ),
+                )
     if not updated:
         return None
     balance_after = int(updated.get("quantity", 0))
@@ -1289,6 +1353,26 @@ async def update_carico(carico_id: str, data: CaricoUpdate, token_data: dict = D
     if not old:
         raise HTTPException(status_code=404, detail="Carico non trovato")
 
+    new_items = None
+    stock_deltas: Dict[str, int] = {}
+    if data.items is not None:
+        new_items = [i.dict() for i in data.items if i.quantity_added and i.quantity_added > 0]
+        if not new_items:
+            raise HTTPException(status_code=400, detail="Deve esserci almeno un prodotto")
+        # Validate stock before replacing photos or changing any persisted data.
+        old_map: Dict[str, int] = {}
+        for it in old.get("items", []):
+            old_map[it["product_id"]] = old_map.get(it["product_id"], 0) + int(it.get("quantity_added", 0))
+        new_map: Dict[str, int] = {}
+        for it in new_items:
+            new_map[it["product_id"]] = new_map.get(it["product_id"], 0) + int(it["quantity_added"])
+        all_ids = set(old_map) | set(new_map)
+        stock_deltas = {
+            pid: new_map.get(pid, 0) - old_map.get(pid, 0)
+            for pid in all_ids
+        }
+        await _ensure_stock_deltas_allowed(stock_deltas)
+
     update_fields: Dict = {}
     if data.supplier_name is not None:
         update_fields["supplier_name"] = data.supplier_name
@@ -1314,20 +1398,8 @@ async def update_carico(carico_id: str, data: CaricoUpdate, token_data: dict = D
         update_fields["fattura_file"] = save_image_to_disk(data.fattura_data, "fattura_carico")
 
     if data.items is not None:
-        new_items = [i.dict() for i in data.items if i.quantity_added and i.quantity_added > 0]
-        if not new_items:
-            raise HTTPException(status_code=400, detail="Deve esserci almeno un prodotto")
-        # Compute deltas: subtract old, add new per product_id
-        old_map: Dict[str, int] = {}
-        for it in old.get("items", []):
-            old_map[it["product_id"]] = old_map.get(it["product_id"], 0) + int(it.get("quantity_added", 0))
-        new_map: Dict[str, int] = {}
-        for it in new_items:
-            new_map[it["product_id"]] = new_map.get(it["product_id"], 0) + int(it["quantity_added"])
-
-        all_ids = set(old_map) | set(new_map)
-        for pid in all_ids:
-            delta = new_map.get(pid, 0) - old_map.get(pid, 0)
+        for pid in stock_deltas:
+            delta = stock_deltas[pid]
             if delta != 0:
                 await _apply_stock_delta(
                     product_id=pid,
@@ -1354,6 +1426,14 @@ async def delete_carico(carico_id: str, token_data: dict = Depends(verify_token)
     old = await db.carichi_magazzino.find_one({"id": carico_id})
     if not old:
         raise HTTPException(status_code=404, detail="Carico non trovato")
+    stock_deltas: Dict[str, int] = {}
+    for it in old.get("items", []):
+        qty = int(it.get("quantity_added", 0))
+        if qty:
+            product_id = it["product_id"]
+            stock_deltas[product_id] = stock_deltas.get(product_id, 0) - qty
+    await _ensure_stock_deltas_allowed(stock_deltas)
+
     # Rollback stock + log movement
     for it in old.get("items", []):
         qty = int(it.get("quantity_added", 0))
