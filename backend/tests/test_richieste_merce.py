@@ -90,7 +90,7 @@ class TestWarehouseProducts:
         r = requests.get(f"{BASE_URL}/api/warehouse/products", headers=_h(tokens["Flaminio"]))
         pid = r.json()[0]["id"]
         resp = requests.patch(f"{BASE_URL}/api/products/{pid}/quantity",
-                              json={"quantity": 999}, headers=_h(tokens["Flaminio"]))
+                              json={"quantity": 999, "reason": "Tentativo non autorizzato"}, headers=_h(tokens["Flaminio"]))
         assert resp.status_code == 403
 
     def test_patch_product_quantity_forbidden_for_magazziniere_and_ok_for_admin(self, tokens):
@@ -100,17 +100,17 @@ class TestWarehouseProducts:
         new_qty = original + 5
         forbidden = requests.patch(
             f"{BASE_URL}/api/products/{pid}/quantity",
-            json={"quantity": new_qty},
+            json={"quantity": new_qty, "reason": "Test permessi forzatura"},
             headers=_h(tokens["Magazziniere"]),
         )
         assert forbidden.status_code == 403
         resp = requests.patch(f"{BASE_URL}/api/products/{pid}/quantity",
-                              json={"quantity": new_qty}, headers=_h(tokens["Admin"]))
+                              json={"quantity": new_qty, "reason": "Test aggiornamento inventario"}, headers=_h(tokens["Admin"]))
         assert resp.status_code == 200
         assert resp.json()["quantity"] == new_qty
         # revert
         requests.patch(f"{BASE_URL}/api/products/{pid}/quantity",
-                       json={"quantity": original}, headers=_h(tokens["Admin"]))
+                       json={"quantity": original, "reason": "Ripristino test inventario"}, headers=_h(tokens["Admin"]))
 
 
 # ---------- Richieste endpoints ----------

@@ -51,6 +51,7 @@ describe('InventarioPage scarti', () => {
     });
     axios.get.mockReset();
     axios.post.mockReset();
+    axios.patch.mockReset();
     axios.get.mockResolvedValue({
       data: [{
         id: 'product-1',
@@ -69,6 +70,8 @@ describe('InventarioPage scarti', () => {
         balance_after: 7,
       },
     });
+    axios.patch.mockResolvedValue({ data: { id: 'product-1', quantity: 12 } });
+    window.alert = jest.fn();
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -117,5 +120,43 @@ describe('InventarioPage scarti', () => {
     expect(container.querySelector('[data-testid="inventario-row-product-1"]').textContent)
       .toContain('7');
     expect(container.textContent).toContain('registrato scarto di 3');
+  });
+
+  test('la forzatura richiede e invia una giustificazione', async () => {
+    await act(async () => {
+      root.render(<InventarioPage />);
+    });
+    await flush();
+
+    act(() => {
+      container.querySelector('[data-testid="inv-edit-btn-product-1"]').click();
+    });
+    await flush();
+    act(() => {
+      setInputValue(container.querySelector('[data-testid="inv-edit-input-product-1"]'), '12');
+    });
+
+    await act(async () => {
+      container.querySelector('[data-testid="inv-save-product-1"]').click();
+    });
+    expect(axios.patch).not.toHaveBeenCalled();
+    expect(window.alert).toHaveBeenCalledWith('Inserisci una giustificazione per la forzatura');
+
+    act(() => {
+      setInputValue(
+        container.querySelector('[data-testid="inv-edit-reason-product-1"]'),
+        'Rettifica inventario fisico',
+      );
+    });
+    await act(async () => {
+      container.querySelector('[data-testid="inv-save-product-1"]').click();
+    });
+    await flush();
+
+    expect(axios.patch).toHaveBeenCalledWith(
+      expect.stringContaining('/products/product-1/quantity'),
+      { quantity: 12, reason: 'Rettifica inventario fisico' },
+      { headers: { Authorization: 'Bearer admin-token' } },
+    );
   });
 });

@@ -30,6 +30,8 @@ const ProdottiMagazzinoPage = () => {
   const [formImagePreview, setFormImagePreview] = useState('');
   const [formImageData, setFormImageData] = useState('');
   const [formQuantity, setFormQuantity] = useState(0);
+  const [formQuantityReason, setFormQuantityReason] = useState('');
+  const [formError, setFormError] = useState('');
   const [saving, setSaving] = useState(false);
 
   // New supplier
@@ -74,6 +76,8 @@ const ProdottiMagazzinoPage = () => {
     setFormUnit('');
     setFormSupplier('');
     setFormQuantity(0);
+    setFormQuantityReason('');
+    setFormError('');
     setFormImagePreview('');
     setFormImageData('');
     setEditingProduct(null);
@@ -88,6 +92,8 @@ const ProdottiMagazzinoPage = () => {
     setFormUnit(product.unit || '');
     setFormSupplier(product.supplier || '');
     setFormQuantity(product.quantity ?? 0);
+    setFormQuantityReason('');
+    setFormError('');
     setFormImagePreview(product.image_url ? resolveImageSrc(product.image_url) : '');
     setFormImageData('');
     setShowForm(true);
@@ -120,6 +126,16 @@ const ProdottiMagazzinoPage = () => {
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!formName.trim()) return;
+    const normalizedQuantity = Math.max(0, parseInt(formQuantity || 0, 10));
+    const quantityChanged = Boolean(
+      editingProduct && normalizedQuantity !== Number(editingProduct.quantity ?? 0)
+    );
+    const quantityReason = formQuantityReason.trim();
+    if (quantityChanged && quantityReason.length < 2) {
+      setFormError('Inserisci una giustificazione per la modifica della quantità.');
+      return;
+    }
+    setFormError('');
     setSaving(true);
 
     try {
@@ -128,8 +144,11 @@ const ProdottiMagazzinoPage = () => {
           name: formName.trim(),
           unit: formUnit.trim(),
           supplier: formSupplier,
-          quantity: Math.max(0, parseInt(formQuantity || 0, 10)),
         };
+        if (quantityChanged) {
+          payload.quantity = normalizedQuantity;
+          payload.reason = quantityReason;
+        }
         if (formImageData) payload.image_data = formImageData;
         await axios.put(`${API}/products/${editingProduct.id}`, payload, { headers });
       } else {
@@ -137,7 +156,7 @@ const ProdottiMagazzinoPage = () => {
           name: formName.trim(),
           unit: formUnit.trim(),
           supplier: formSupplier,
-          quantity: Math.max(0, parseInt(formQuantity || 0, 10)),
+          quantity: normalizedQuantity,
           image_data: formImageData,
         };
         await axios.post(`${API}/products`, payload, { headers });
@@ -146,10 +165,16 @@ const ProdottiMagazzinoPage = () => {
       fetchProducts();
     } catch (err) {
       console.error('Error saving product:', err);
+      setFormError(err.response?.data?.detail || 'Errore durante il salvataggio del prodotto.');
     } finally {
       setSaving(false);
     }
   };
+
+  const quantityChanged = Boolean(
+    editingProduct
+    && Math.max(0, parseInt(formQuantity || 0, 10)) !== Number(editingProduct.quantity ?? 0)
+  );
 
   const handleDelete = async (productId) => {
     if (!window.confirm('Eliminare questo prodotto?')) return;
@@ -238,6 +263,22 @@ const ProdottiMagazzinoPage = () => {
                 <p className="text-xs text-gray-500 mt-1">
                   Viene scalata automaticamente quando evadi una richiesta dei locali.
                 </p>
+                {quantityChanged && (
+                  <div className="mt-3">
+                    <label className="block text-sm font-medium text-amber-800 mb-1">
+                      Giustificazione della modifica quantità
+                    </label>
+                    <textarea
+                      data-testid="product-quantity-reason"
+                      value={formQuantityReason}
+                      maxLength={300}
+                      onChange={(e) => setFormQuantityReason(e.target.value)}
+                      className="w-full min-h-20 px-3 py-2 border border-amber-300 rounded-lg focus:ring-2 focus:ring-amber-500 focus:border-transparent"
+                      placeholder="Spiega perché stai forzando la quantità"
+                      required
+                    />
+                  </div>
+                )}
               </div>
 
               {/* Foto */}
@@ -316,6 +357,12 @@ const ProdottiMagazzinoPage = () => {
                   </div>
                 )}
               </div>
+
+              {formError && (
+                <div className="px-3 py-2 text-sm text-red-700 bg-red-50 border border-red-200 rounded-lg">
+                  {formError}
+                </div>
+              )}
 
               <div className="flex justify-end">
                 <button

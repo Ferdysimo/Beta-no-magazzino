@@ -172,8 +172,25 @@ async def update_product(product_id: str, data: ProductUpdate, token_data: dict 
     if data.supplier is not None:
         update_fields["supplier"] = data.supplier
     quantity_change_requested = data.quantity is not None
+    quantity_reason = ""
+    quantity_delta = 0
+    old_doc = None
     if quantity_change_requested:
-        update_fields["quantity"] = data.quantity
+        old_doc = await db.products.find_one(
+            {"id": product_id},
+            {"_id": 0, "quantity": 1, "name": 1},
+        )
+        if not old_doc:
+            raise HTTPException(status_code=404, detail="Prodotto non trovato")
+        new_qty = max(0, int(data.quantity))
+        quantity_delta = new_qty - int(old_doc.get("quantity", 0))
+        quantity_reason = " ".join((data.reason or "").split())
+        if quantity_delta != 0 and len(quantity_reason) < 2:
+            raise HTTPException(
+                status_code=400,
+                detail="Inserisci una giustificazione per la forzatura della quantità",
+            )
+        update_fields["quantity"] = new_qty
     if data.image_data:
         old_product = await db.products.find_one({"id": product_id})
         if old_product and old_product.get("image_file"):
@@ -187,31 +204,27 @@ async def update_product(product_id: str, data: ProductUpdate, token_data: dict 
 
     # If quantity was explicitly provided, log the delta as a forzatura.
     if quantity_change_requested:
-        old_doc = await db.products.find_one({"id": product_id}, {"_id": 0, "quantity": 1, "name": 1})
-        if not old_doc:
-            raise HTTPException(status_code=404, detail="Prodotto non trovato")
-        new_qty = max(0, int(data.quantity))
-        update_fields["quantity"] = new_qty
-        delta = new_qty - int(old_doc.get("quantity", 0))
         result = await db.products.find_one_and_update(
             {"id": product_id},
             {"$set": update_fields},
             return_document=True,
         )
-        if delta != 0:
+        if quantity_delta != 0:
             await db.stock_movements.insert_one({
                 "id": str(uuid.uuid4()),
                 "product_id": product_id,
                 "product_name": old_doc.get("name", ""),
-                "delta": delta,
-                "balance_after": new_qty,
+                "delta": quantity_delta,
+                "balance_after": update_fields["quantity"],
                 "cause": "forzatura_admin",
                 "ref_type": "admin",
                 "ref_id": product_id,
                 "user_id": token_data.get("restaurant_id", ""),
                 "user_name": token_data.get("restaurant_name", ""),
                 "user_role": token_data.get("role", ""),
-                "note": "PUT /products",
+                "reason": quantity_reason,
+                "note": quantity_reason,
+                "source": "PUT /products",
                 "timestamp": datetime.now(timezone.utc).isoformat(),
             })
     else:
@@ -241,6 +254,12 @@ async def update_product_quantity(product_id: str, data: ProductQuantityUpdate, 
     require_admin(token_data)
     if token_data.get("role") != "admin":
         raise HTTPException(status_code=403, detail="Solo l'Admin può forzare le quantità")
+    reason = " ".join(data.reason.split())
+    if len(reason) < 2:
+        raise HTTPException(
+            status_code=400,
+            detail="Inserisci una giustificazione per la forzatura della quantità",
+        )
     result = await _set_stock_absolute(
         product_id=product_id,
         new_quantity=max(0, data.quantity),
@@ -248,6 +267,7 @@ async def update_product_quantity(product_id: str, data: ProductQuantityUpdate, 
         ref_type="admin",
         ref_id=product_id,
         token_data=token_data,
+        note=reason,
     )
     if not result:
         raise HTTPException(status_code=404, detail="Prodotto non trovato")
@@ -1235,7 +1255,7 @@ async def _set_stock_absolute(
     if not updated:
         return None
     if delta != 0:
-        await db.stock_movements.insert_one({
+        movement = {
             "id": str(uuid.uuid4()),
             "product_id": product_id,
             "product_name": old.get("name", ""),
@@ -1249,7 +1269,10 @@ async def _set_stock_absolute(
             "user_role": token_data.get("role", ""),
             "note": note,
             "timestamp": datetime.now(timezone.utc).isoformat(),
-        })
+        }
+        if cause == "forzatura_admin" and note:
+            movement["reason"] = note
+        await db.stock_movements.insert_one(movement)
     return updated
 
 

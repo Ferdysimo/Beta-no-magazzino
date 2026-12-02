@@ -426,6 +426,15 @@ saldo risultante. Locali, Magazziniere e Federico non possono eseguire questa
 operazione. `Analisi magazzino` espone gli scarti come ultima colonna e li somma
 per prodotto nel periodo selezionato.
 
+Ogni variazione manuale della quantita eseguita da un amministratore richiede
+una giustificazione obbligatoria. Il vincolo vale sia per la modifica rapida da
+`Inventario / Forza il sistema` sia per la modifica completa della scheda
+prodotto; il backend lo applica anche se il client viene aggirato. Motivazione,
+autore, delta e saldo risultante restano nel movimento `forzatura_admin` e sono
+consultabili nella cronologia. Una modifica della sola anagrafica, senza
+variazione effettiva della quantita, non richiede una giustificazione e non crea
+un falso movimento di stock.
+
 La protezione generale dello stock e progressiva per non bloccare i prodotti
 che possiedono gia un saldo storico negativo. Finche un prodotto resta sotto
 zero, carichi e uscite continuano a essere registrabili; appena il saldo torna a

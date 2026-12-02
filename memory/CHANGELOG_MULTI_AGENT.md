@@ -179,6 +179,17 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
 ### [2026-12-02] - Codex (OpenAI)
+**Tipo**: feature | magazzino | audit | forzature Admin
+**File toccati**:
+- `/app/backend/app/{routers/warehouse.py,schemas/warehouse.py}`
+- `/app/backend/tests/{test_warehouse_force_reason.py,test_richieste_merce.py}`
+- `/app/frontend/src/pages/{InventarioPage,InventarioPage.test,ProdottiMagazzinoPage,ProdottiMagazzinoPage.test}.js`
+- `/app/memory/{PRD,CHANGELOG_MULTI_AGENT}.md`
+**Descrizione**: Ogni modifica manuale effettiva della quantita magazzino richiede ora una giustificazione obbligatoria, sia dalla modifica rapida di `Inventario / Forza il sistema` sia salvando la scheda completa del prodotto. Il backend rifiuta forzature prive di motivo e registra testo normalizzato, autore, delta, saldo e origine nel movimento `forzatura_admin`; le modifiche della sola anagrafica o un salvataggio con quantita invariata non generano falsi movimenti e non richiedono motivo.
+**Testato**: si (metodo: 27 test backend magazzino superati; 3 test frontend mirati superati; build React produzione riuscita con soli warning Hook preesistenti; `python -m py_compile` sui file backend coinvolti; `git diff --check`).
+**Note per il prossimo agente**: Non rendere la motivazione un controllo solo frontend. Le vecchie forzature mantengono le note storiche disponibili; il requisito vale per i nuovi salvataggi dopo il deploy.
+
+### [2026-12-02] - Codex (OpenAI)
 **Tipo**: bugfix | Analisi mensile | Excel | intestazioni
 **File toccati**:
 - `/app/backend/app/services/analysis.py`

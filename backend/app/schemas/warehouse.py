@@ -16,11 +16,13 @@ class ProductUpdate(BaseModel):
     unit: Optional[str] = None
     supplier: Optional[str] = None
     quantity: Optional[int] = None
+    reason: Optional[str] = Field(default=None, max_length=300)
     image_data: Optional[str] = None
 
 
 class ProductQuantityUpdate(BaseModel):
     quantity: int
+    reason: str = Field(min_length=2, max_length=300)
 
 
 class ProductWasteCreate(BaseModel):
