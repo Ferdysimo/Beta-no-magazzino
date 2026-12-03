@@ -457,6 +457,13 @@ pending -> annullata
 - il locale conferma la ricezione o segnala un problema;
 - conferma ed errore richiedono il nome della persona che ha controllato la
   merce; sul DDT vengono conservati nome, orario, esito e account utilizzato;
+- ogni nuova segnalazione di errore accoda inoltre una mail operativa a
+  `info@pastasciuttaroma.it`, con locale, DDT, data, controllore, account e
+  motivo dell'errore, senza il riepilogo prodotti. L'invio avviene fuori dalla
+  richiesta HTTP: un
+  disservizio SMTP non blocca il locale e la notifica viene ritentata con
+  attesa crescente fino alla consegna. Le credenziali del mittente esistono
+  soltanto nelle variabili ambiente del backend;
 - Admin e Simone consultano i controlli per locale e mese nella pagina
   `Controlli trasporti`; Federico, Magazziniere e locali non vi accedono;
 - il campo libero `extra` resta salvato nella richiesta originale. Dalla pagina

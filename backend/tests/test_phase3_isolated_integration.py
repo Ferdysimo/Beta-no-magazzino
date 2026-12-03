@@ -344,6 +344,18 @@ async def _exercise_phase3_domains():
             assert reported_error.json()["status"] == "errore"
             assert reported_error.json()["transport_checked_by"] == "Anna Controllo"
             assert reported_error.json()["transport_check_outcome"] == "errore"
+            queued_email = await server.db.email_notification_outbox.find_one(
+                {
+                    "request_id": error_request_id,
+                    "type": "goods_receipt_error",
+                },
+                {"_id": 0},
+            )
+            assert queued_email is not None
+            assert queued_email["status"] == "pending"
+            assert queued_email["to"] == "info@pastasciuttaroma.it"
+            assert queued_email["payload"]["reason"] == "Collo mancante"
+            assert queued_email["payload"]["checker_name"] == "Anna Controllo"
 
             invoice = await client.post(
                 "/api/invoices",

@@ -26,6 +26,7 @@ from app.routers.warehouse import router as warehouse_router
 from app.routers.websocket import router as websocket_router
 from app.services.seeding import _ensure_beverages_seeded
 from app.tasks.maintenance import cleanup_old_uploads
+from app.tasks.email_notifications import email_notification_scheduler
 from app.tasks.midnight import midnight_scheduler
 from app.tasks.stale_orders import recover_stale_orders
 from app.tasks.warehouse_inventory_snapshots import warehouse_inventory_snapshot_scheduler
@@ -99,6 +100,19 @@ async def initialize_application():
     await db.richieste.create_index([("status", 1), ("cancelled_at", -1)])
     await db.richieste.create_index([("updated_at", -1)])
     await db.richieste.create_index([("edit_history.changed_at", -1)])
+    await db.email_notification_outbox.create_index(
+        [("id", 1)],
+        unique=True,
+        name="uniq_email_outbox_id",
+    )
+    await db.email_notification_outbox.create_index(
+        [("status", 1), ("next_attempt_at", 1), ("created_at", 1)],
+        name="email_outbox_delivery_queue",
+    )
+    await db.email_notification_outbox.create_index(
+        [("request_id", 1), ("created_at", -1)],
+        name="email_outbox_request_history",
+    )
     # Beverage daily counts (Magazzino Bevande page)
     await db.beverage_daily_counts.create_index(
         [("restaurant_id", 1), ("date_rome", -1), ("sigla", 1)], unique=True
@@ -199,6 +213,7 @@ async def lifespan(app: FastAPI):
     scheduler_tasks = [
         asyncio.create_task(midnight_scheduler()),
         asyncio.create_task(warehouse_inventory_snapshot_scheduler()),
+        asyncio.create_task(email_notification_scheduler()),
     ]
     try:
         yield
@@ -216,6 +231,7 @@ async def startup_scheduler():
     await initialize_application()
     asyncio.create_task(midnight_scheduler())
     asyncio.create_task(warehouse_inventory_snapshot_scheduler())
+    asyncio.create_task(email_notification_scheduler())
 
 
 api_router = APIRouter(prefix="/api")

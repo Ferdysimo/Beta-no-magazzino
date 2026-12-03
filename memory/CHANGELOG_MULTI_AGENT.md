@@ -178,6 +178,17 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 ## 📋 LOG MODIFICHE / CHANGE LOG
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
+### [2026-12-03 11:35 CET] - Codex (OpenAI)
+**Tipo**: feature | notifiche | richieste merce
+**File toccati**:
+- `/app/backend/app/{bootstrap.py,core/config.py,routers/warehouse.py}`
+- `/app/backend/app/{services,tasks}/email_notifications.py`
+- `/app/backend/tests/{test_email_notifications.py,test_phase3_isolated_integration.py}`
+- `/app/memory/{PRD,EMAIL_NOTIFICATIONS_RUNBOOK,CHANGELOG_MULTI_AGENT}.md`
+**Descrizione**: Ogni nuova segnalazione di errore nella ricezione merce accoda ora una mail a `info@pastasciuttaroma.it` con locale, DDT, controllore, account e motivo, senza riportare l'elenco prodotti. Una outbox Mongo separa il salvataggio dall'invio SMTP, recupera claim interrotti, annulla eventi orfani e ritenta gli errori con backoff senza bloccare il cassiere; credenziali e mittente restano esclusivamente nell'ambiente backend della VPS.
+**Testato**: sì (metodo: 4 test unitari dedicati per contenuto/escaping, invio riuscito, retry e accodamento dalla route; 18 regressioni magazzino; integrazione isolata completa dei domini backend; `py_compile`; `git diff --check`).
+**Note per il prossimo agente**: Prima del deploy operativo configurare le variabili SMTP descritte in `memory/EMAIL_NOTIFICATIONS_RUNBOOK.md`; senza credenziali le segnalazioni restano correttamente in `retry` e non vengono perse.
+
 ### [2026-12-02] - Codex (OpenAI)
 **Tipo**: feature | magazzino | audit | forzature Admin
 **File toccati**:

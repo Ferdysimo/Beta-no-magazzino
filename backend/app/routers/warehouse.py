@@ -9,6 +9,10 @@ from app.core.database import db
 from app.core.files import build_upload_url, save_image_to_disk
 from app.core.security import require_admin, verify_token
 from app.core.time import ROME_TZ
+from app.services.email_notifications import (
+    cancel_queued_email,
+    queue_goods_receipt_error_email,
+)
 from app.schemas import (
     CaricoCreate,
     CaricoUpdate,
@@ -1064,8 +1068,15 @@ async def segnala_errore_richiesta(richiesta_id: str, data: RichiestaErrorReport
         raise HTTPException(status_code=400, detail="Spiega il motivo dell'errore")
     checker_name = _clean_transport_checker_name(data.checker_name)
     now_iso = datetime.now(timezone.utc).isoformat()
+    notification_id = await queue_goods_receipt_error_email(
+        request_doc=doc,
+        reason=data.reason.strip(),
+        checker_name=checker_name,
+        reported_by_account=token_data.get("username", ""),
+        reported_at=now_iso,
+    )
     updated = await db.richieste.find_one_and_update(
-        {"id": richiesta_id},
+        {"id": richiesta_id, "status": "evasa"},
         {"$set": {
             "status": "errore",
             "error_reason": data.reason.strip(),
@@ -1077,6 +1088,12 @@ async def segnala_errore_richiesta(richiesta_id: str, data: RichiestaErrorReport
         }},
         return_document=True,
     )
+    if not updated:
+        await cancel_queued_email(notification_id)
+        raise HTTPException(
+            status_code=409,
+            detail="La richiesta è già stata controllata da un altro dispositivo",
+        )
     return await _enrich_richiesta(updated)
 
 @router.delete("/richieste/{richiesta_id}")

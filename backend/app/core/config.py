@@ -52,6 +52,29 @@ CORS_ALLOWED_ORIGINS = tuple(
     if origin.strip()
 )
 
+# Receipt-error notifications. Credentials are intentionally environment-only:
+# never expose them through React variables or commit them to the repository.
+GOODS_RECEIPT_ERROR_EMAIL_TO = os.environ.get(
+    "GOODS_RECEIPT_ERROR_EMAIL_TO",
+    "info@pastasciuttaroma.it",
+).strip()
+SMTP_HOST = os.environ.get("SMTP_HOST", "").strip()
+SMTP_PORT = max(1, int(os.environ.get("SMTP_PORT", "587")))
+SMTP_USERNAME = os.environ.get("SMTP_USERNAME", "").strip()
+SMTP_PASSWORD = os.environ.get("SMTP_PASSWORD", "")
+SMTP_FROM_EMAIL = os.environ.get("SMTP_FROM_EMAIL", SMTP_USERNAME).strip()
+SMTP_FROM_NAME = os.environ.get("SMTP_FROM_NAME", "Pastasciutta Roma").strip()
+SMTP_USE_SSL = os.environ.get("SMTP_USE_SSL", "false").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+}
+SMTP_STARTTLS = os.environ.get("SMTP_STARTTLS", "true").strip().lower() in {
+    "1",
+    "true",
+    "yes",
+}
+
 
 def origin_is_allowed(origin: str | None) -> bool:
     if not origin:
