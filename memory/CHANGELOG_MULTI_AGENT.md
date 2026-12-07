@@ -178,6 +178,14 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 ## 📋 LOG MODIFICHE / CHANGE LOG
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
+### [2026-12-07 02:06 CET] - Codex (OpenAI)
+**Tipo**: ops | produzione | magazzino | evasione DDT
+**File toccati**:
+- `/app/memory/CHANGELOG_MULTI_AGENT.md`
+**Descrizione**: Eseguita sulla VPS, su richiesta esplicita del titolare, l'evasione amministrativa delle 12 richieste merce ancora `pending`: DDT `1554`, `1555`, `1560`, `1561`, `1562`, `1563`, `1564`, `1565`, `1568`, `1569`, `1570`, `1571`. L'operazione ha creato 86 movimenti `evasione` su 18 prodotti e ha lasciato zero richieste pending. Le note visibili in Cronologia Movimenti conservano il formato applicativo ordinario `DDT <numero> -> <locale>`. Unica eccezione autorizzata: `Grana` e passata da `0` a `-25`; non e stato inventato un carico compensativo.
+**Testato**: si (fotografia Mongo precedente; preflight su richieste, prodotti e movimenti; riconciliazione post-operazione `saldo precedente + delta = saldo attuale`; 12 richieste evase; 86 movimenti; 18 prodotti; zero note non standard; zero richieste pending; backend `active`; verifica SHA-256 completa).
+**Note per il prossimo agente**: Operazione `manual-evasioni-20261207T010121Z`, eseguita mentre la produzione era al commit `cc45288`. Backup root-only in `/var/backups/pastasciutta/manual-evasioni-20261207T010121Z`: dump Mongo completo pre-operazione, richieste/prodotti prima e dopo, movimenti del lotto, riconciliazione, checksum e istruzioni di rollback mirato. Non fare un restore completo in produzione dopo la creazione di nuovi dati; usare movimenti compensativi e una revisione specifica come descritto nel file `ROLLBACK_README.txt` del backup.
+
 ### [2026-12-03 11:35 CET] - Codex (OpenAI)
 **Tipo**: feature | notifiche | richieste merce
 **File toccati**:
