@@ -178,6 +178,15 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 ## 📋 LOG MODIFICHE / CHANGE LOG
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
+### [2026-12-09 15:45 CET] - Claude Code (Claude Opus 5.5 / Anthropic)
+**Tipo**: bugfix | audit cassa | UI
+**File toccati**:
+- `/app/frontend/src/pages/AuditCassaPage.{js,test.js}`
+- `/app/memory/CHANGELOG_MULTI_AGENT.md`
+**Descrizione**: In `Check singoli movimenti` i conteggi delle banconote mostravano la chiave tecnica di `cash_banconote` (`Banconote · big` per il taglio da 50 €, `big100`, `d20`, `c50`...). Ora ogni taglio e etichettato con il suo valore (`Banconote · 50 €`, `100 €`, `20 €`, `0,50 €`...), allineato a `CASH_DENOMINATIONS` del Report. Chiavi sconosciute restano mostrate come sono. Nessuna modifica a dati salvati, backend o calcoli.
+**Testato**: si (`yarn test src/pages/AuditCassaPage.test.js`: 6/6, inclusi i nuovi test di `prettyField`).
+**Note per il prossimo agente**: il filtro `Cerca campo` lavora ancora sulla chiave tecnica lato backend: per trovare i 50 € si cerca `big`, non `50`.
+
 ### [2026-12-07 02:06 CET] - Codex (OpenAI)
 **Tipo**: ops | produzione | magazzino | evasione DDT
 **File toccati**:

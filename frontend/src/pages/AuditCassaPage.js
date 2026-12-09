@@ -17,9 +17,18 @@ const FIELD_LABEL = {
   cd5: 'Cassetto 5€', cd2: 'Cassetto 2€', cd1: 'Cassetto 1€', cd05: 'Cassetto 0,5€',
   vers_color: 'VERS · colore', paste_text: 'Paste incollate (testo)',
 };
-const prettyField = (f) => {
+// Chiavi tecniche dei tagli salvati in cash_banconote (vedi CASH_DENOMINATIONS
+// in ReportBetaPage): `big` e storicamente il taglio da 50 €.
+const BANCONOTE_LABEL = {
+  big100: '100 €', big: '50 €', d20: '20 €', d10: '10 €', d5: '5 €',
+  c2: '2 €', c1: '1 €', c50: '0,50 €', c20: '0,20 €', c10: '0,10 €',
+};
+export const prettyField = (f) => {
   if (FIELD_LABEL[f]) return FIELD_LABEL[f];
-  if (f.startsWith('cash_banconote.')) return `Banconote · ${f.slice('cash_banconote.'.length)}`;
+  if (f.startsWith('cash_banconote.')) {
+    const key = f.slice('cash_banconote.'.length);
+    return `Banconote · ${BANCONOTE_LABEL[key] || key}`;
+  }
   if (f.startsWith('manual_prices.')) return `Prezzo manuale paste · riga ${parseInt(f.slice('manual_prices.'.length)) + 1}`;
   if (f.startsWith('comments.')) return `Commento · ${f.slice('comments.'.length).toUpperCase()}`;
   const parts = f.split('.');

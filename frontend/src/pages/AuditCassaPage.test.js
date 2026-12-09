@@ -1,7 +1,7 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import axios from 'axios';
-import AuditCassaPage, { auditDisplayValue } from './AuditCassaPage';
+import AuditCassaPage, { auditDisplayValue, prettyField } from './AuditCassaPage';
 
 const mockNavigate = jest.fn();
 const mockUseAuth = jest.fn();
@@ -38,6 +38,19 @@ const brazza = {
   location: 'Largo di Brazzà',
   role: 'restaurant',
 };
+
+describe('prettyField', () => {
+  test('mostra il valore dei tagli invece delle chiavi tecniche', () => {
+    expect(prettyField('cash_banconote.big')).toBe('Banconote · 50 €');
+    expect(prettyField('cash_banconote.big100')).toBe('Banconote · 100 €');
+    expect(prettyField('cash_banconote.d20')).toBe('Banconote · 20 €');
+    expect(prettyField('cash_banconote.c50')).toBe('Banconote · 0,50 €');
+  });
+
+  test('lascia leggibili le chiavi sconosciute', () => {
+    expect(prettyField('cash_banconote.x1')).toBe('Banconote · x1');
+  });
+});
 
 describe('auditDisplayValue', () => {
   test('ripulisce gli span completi e troncati del campo VERS', () => {
