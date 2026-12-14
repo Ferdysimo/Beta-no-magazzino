@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional
@@ -28,6 +29,12 @@ from app.schemas import (
 
 
 router = APIRouter()
+
+# The production service currently runs one Uvicorn process. Serializing request
+# creation/editing closes the ordinary race where two locations read the same
+# availability before either pending request is saved. The stock guard at
+# dispatch remains the final protection for external/admin stock changes.
+_request_availability_lock = asyncio.Lock()
 
 __all__ = [
     "get_products",
@@ -89,6 +96,96 @@ def _clean_transport_checker_name(value: str) -> str:
     if len(checker_name) > 80:
         raise HTTPException(status_code=400, detail="Il nome del controllore è troppo lungo")
     return checker_name
+
+
+async def _ensure_request_quantities_available(
+    items: list,
+    *,
+    exclude_request_id: Optional[str] = None,
+    existing_items: Optional[list] = None,
+) -> None:
+    """Reject request rows that exceed stock not reserved by other DDTs."""
+    requested_by_product: Dict[str, int] = {}
+    requested_names: Dict[str, str] = {}
+    for item in items:
+        product_id = str(item.get("product_id") or "")
+        quantity = int(item.get("quantity") or 0)
+        if not product_id or quantity <= 0:
+            continue
+        requested_by_product[product_id] = (
+            requested_by_product.get(product_id, 0) + quantity
+        )
+        requested_names[product_id] = str(
+            item.get("product_name") or "Prodotto"
+        )
+    if not requested_by_product:
+        return
+
+    existing_by_product: Dict[str, int] = {}
+    for item in existing_items or []:
+        product_id = str(item.get("product_id") or "")
+        if product_id:
+            existing_by_product[product_id] = (
+                existing_by_product.get(product_id, 0)
+                + int(item.get("quantity") or 0)
+            )
+
+    product_ids = list(requested_by_product)
+    product_docs = await db.products.find(
+        {"id": {"$in": product_ids}},
+        {"_id": 0, "id": 1, "name": 1, "quantity": 1},
+    ).to_list(len(product_ids))
+    products_by_id = {str(product.get("id")): product for product in product_docs}
+
+    pending_match = {"status": "pending"}
+    if exclude_request_id:
+        pending_match["id"] = {"$ne": exclude_request_id}
+    pending_rows = await db.richieste.aggregate([
+        {"$match": pending_match},
+        {"$unwind": "$items"},
+        {"$match": {"items.product_id": {"$in": product_ids}}},
+        {
+            "$group": {
+                "_id": "$items.product_id",
+                "total": {"$sum": "$items.quantity"},
+            }
+        },
+    ]).to_list(len(product_ids))
+    pending_by_product = {
+        str(row.get("_id")): int(row.get("total") or 0)
+        for row in pending_rows
+    }
+
+    for product_id, requested in requested_by_product.items():
+        product = products_by_id.get(product_id)
+        display_name = (
+            str(product.get("name") or requested_names[product_id])
+            if product
+            else requested_names[product_id]
+        )
+        if not product:
+            if requested <= existing_by_product.get(product_id, 0):
+                continue
+            raise HTTPException(
+                status_code=409,
+                detail=f"{display_name} non è più disponibile in magazzino",
+            )
+        stock = int(product.get("quantity") or 0)
+        reserved = pending_by_product.get(product_id, 0)
+        available = max(
+            0,
+            stock - reserved,
+            existing_by_product.get(product_id, 0),
+        )
+        if requested > available:
+            if available == 0:
+                detail = f"{display_name} non è disponibile in magazzino"
+            else:
+                detail = (
+                    f"Disponibilità insufficiente per {display_name}: "
+                    f"disponibili {available}, richiesti {requested}"
+                )
+            raise HTTPException(status_code=409, detail=detail)
 
 
 # ==================== PRODUCTS (WAREHOUSE) ====================
@@ -604,30 +701,32 @@ async def create_richiesta(data: RichiestaCreate, token_data: dict = Depends(ver
     if not clean_items and not extra_note:
         raise HTTPException(status_code=400, detail="Nessuna quantità richiesta")
 
-    ddt_number = await _get_next_ddt_number()
-    richiesta_id = str(uuid.uuid4())
-    now_iso = datetime.now(timezone.utc).isoformat()
-    # Dispatch date = day AFTER creation, in Europe/Rome time.
-    # The DDT is created the day before the goods are physically transported,
-    # so the printed DDT date reflects the actual transport day.
-    now_rome = datetime.now(ROME_TZ)
-    dispatch_rome = now_rome + timedelta(days=1)
-    dispatch_date_iso = dispatch_rome.replace(hour=12, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat()
+    async with _request_availability_lock:
+        await _ensure_request_quantities_available(clean_items)
+        ddt_number = await _get_next_ddt_number()
+        richiesta_id = str(uuid.uuid4())
+        now_iso = datetime.now(timezone.utc).isoformat()
+        # Dispatch date = day AFTER creation, in Europe/Rome time.
+        # The DDT is created the day before the goods are physically transported,
+        # so the printed DDT date reflects the actual transport day.
+        now_rome = datetime.now(ROME_TZ)
+        dispatch_rome = now_rome + timedelta(days=1)
+        dispatch_date_iso = dispatch_rome.replace(hour=12, minute=0, second=0, microsecond=0).astimezone(timezone.utc).isoformat()
 
-    doc = {
-        "id": richiesta_id,
-        "ddt_number": ddt_number,
-        "restaurant_id": restaurant_id,
-        "restaurant_location": restaurant.get("location", ""),
-        "items": clean_items,
-        "extra_note": extra_note,
-        "status": "pending",
-        "created_at": now_iso,
-        "dispatch_date": dispatch_date_iso,
-        "evasa_at": None,
-        "confermata_at": None,
-    }
-    await db.richieste.insert_one(doc)
+        doc = {
+            "id": richiesta_id,
+            "ddt_number": ddt_number,
+            "restaurant_id": restaurant_id,
+            "restaurant_location": restaurant.get("location", ""),
+            "items": clean_items,
+            "extra_note": extra_note,
+            "status": "pending",
+            "created_at": now_iso,
+            "dispatch_date": dispatch_date_iso,
+            "evasa_at": None,
+            "confermata_at": None,
+        }
+        await db.richieste.insert_one(doc)
     return await _enrich_richiesta(doc)
 
 @router.get("/richieste")
@@ -726,6 +825,26 @@ async def list_extra_notes(
     return docs
 
 
+def _require_transport_checks_access(token_data: dict) -> None:
+    if token_data.get("role") not in ("admin", "magazzino"):
+        raise HTTPException(
+            status_code=403,
+            detail="Controlli trasporti riservati ad Admin e Magazziniere",
+        )
+
+
+@router.get("/transport-checks/restaurants")
+async def list_transport_check_restaurants(
+    token_data: dict = Depends(verify_token),
+):
+    """Minimal restaurant selector for transport checks."""
+    _require_transport_checks_access(token_data)
+    return await db.restaurants.find(
+        {"role": "restaurant"},
+        {"_id": 0, "id": 1, "location": 1},
+    ).sort("location", 1).to_list(100)
+
+
 @router.get("/admin/transport-checks")
 async def list_transport_checks(
     restaurant_id: str,
@@ -733,8 +852,8 @@ async def list_transport_checks(
     date_to: str,
     token_data: dict = Depends(verify_token),
 ):
-    """Admin-only transport checks read directly from existing DDT requests."""
-    require_admin(token_data)
+    """Admin/warehouse transport checks read from existing DDT requests."""
+    _require_transport_checks_access(token_data)
     try:
         start_day = datetime.strptime(date_from, "%Y-%m-%d").date()
         end_day = datetime.strptime(date_to, "%Y-%m-%d").date()
@@ -946,30 +1065,58 @@ async def update_richiesta(
     if clean_items == previous_items and extra_note == previous_extra_note:
         return await _enrich_richiesta(doc)
 
-    now_iso = datetime.now(timezone.utc).isoformat()
-    edit_entry = {
-        "id": str(uuid.uuid4()),
-        "changed_at": now_iso,
-        "changed_by_username": token_data.get("username", ""),
-        "changed_by_role": role or "",
-        "changed_by_restaurant_id": token_data.get("restaurant_id", ""),
-        "before_items": previous_items,
-        "after_items": clean_items,
-        "before_extra_note": previous_extra_note,
-        "after_extra_note": extra_note,
-    }
-    updated = await db.richieste.find_one_and_update(
-        {"id": richiesta_id, "status": "pending"},
-        {
-            "$set": {
-                "items": clean_items,
-                "extra_note": extra_note,
-                "updated_at": now_iso,
-            },
-            "$push": {"edit_history": edit_entry},
-        },
-        return_document=True,
+    previous_quantities: Dict[str, int] = {}
+    for item in previous_items:
+        product_id = str(item.get("product_id") or "")
+        if product_id:
+            previous_quantities[product_id] = (
+                previous_quantities.get(product_id, 0)
+                + int(item.get("quantity") or 0)
+            )
+    new_quantities: Dict[str, int] = {}
+    for item in clean_items:
+        product_id = str(item.get("product_id") or "")
+        if product_id:
+            new_quantities[product_id] = (
+                new_quantities.get(product_id, 0)
+                + int(item.get("quantity") or 0)
+            )
+    availability_must_be_checked = any(
+        quantity > previous_quantities.get(product_id, 0)
+        for product_id, quantity in new_quantities.items()
     )
+
+    async with _request_availability_lock:
+        if availability_must_be_checked:
+            await _ensure_request_quantities_available(
+                clean_items,
+                exclude_request_id=richiesta_id,
+                existing_items=previous_items,
+            )
+        now_iso = datetime.now(timezone.utc).isoformat()
+        edit_entry = {
+            "id": str(uuid.uuid4()),
+            "changed_at": now_iso,
+            "changed_by_username": token_data.get("username", ""),
+            "changed_by_role": role or "",
+            "changed_by_restaurant_id": token_data.get("restaurant_id", ""),
+            "before_items": previous_items,
+            "after_items": clean_items,
+            "before_extra_note": previous_extra_note,
+            "after_extra_note": extra_note,
+        }
+        updated = await db.richieste.find_one_and_update(
+            {"id": richiesta_id, "status": "pending"},
+            {
+                "$set": {
+                    "items": clean_items,
+                    "extra_note": extra_note,
+                    "updated_at": now_iso,
+                },
+                "$push": {"edit_history": edit_entry},
+            },
+            return_document=True,
+        )
     if not updated:
         raise HTTPException(
             status_code=409,

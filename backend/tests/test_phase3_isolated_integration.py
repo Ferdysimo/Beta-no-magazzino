@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import os
 import sys
@@ -175,6 +176,60 @@ async def _exercise_phase3_domains():
             assert product.status_code == 200, product.text
             product_id = product.json()["id"]
 
+            unavailable_request = await client.post(
+                "/api/richieste",
+                headers=flaminio_headers,
+                json={
+                    "items": [{
+                        "product_id": product_id,
+                        "product_name": "Prodotto fase 3",
+                        "unit": "pz",
+                        "supplier": "Test supplier",
+                        "quantity": 11,
+                    }],
+                    "extra_note": "",
+                },
+            )
+            assert unavailable_request.status_code == 409
+            assert "disponibili 10, richiesti 11" in unavailable_request.json()["detail"]
+
+            race_product = await client.post(
+                "/api/products",
+                headers=admin_headers,
+                json={
+                    "name": "Prodotto concorrenza",
+                    "unit": "pz",
+                    "supplier": "Test supplier",
+                    "quantity": 10,
+                    "image_data": "",
+                },
+            )
+            assert race_product.status_code == 200, race_product.text
+            race_product_id = race_product.json()["id"]
+            race_payload = {
+                "items": [{
+                    "product_id": race_product_id,
+                    "product_name": "Prodotto concorrenza",
+                    "unit": "pz",
+                    "supplier": "Test supplier",
+                    "quantity": 6,
+                }],
+                "extra_note": "",
+            }
+            concurrent_results = await asyncio.gather(
+                client.post(
+                    "/api/richieste",
+                    headers=flaminio_headers,
+                    json=race_payload,
+                ),
+                client.post(
+                    "/api/richieste",
+                    headers=admin_headers,
+                    json=race_payload,
+                ),
+            )
+            assert sorted(result.status_code for result in concurrent_results) == [200, 409]
+
             request = await client.post(
                 "/api/richieste",
                 headers=flaminio_headers,
@@ -191,6 +246,23 @@ async def _exercise_phase3_domains():
             )
             assert request.status_code == 200, request.text
             request_id = request.json()["id"]
+
+            reserved_request = await client.post(
+                "/api/richieste",
+                headers=flaminio_headers,
+                json={
+                    "items": [{
+                        "product_id": product_id,
+                        "product_name": "Prodotto fase 3",
+                        "unit": "pz",
+                        "supplier": "Test supplier",
+                        "quantity": 8,
+                    }],
+                    "extra_note": "",
+                },
+            )
+            assert reserved_request.status_code == 409
+            assert "disponibili 7, richiesti 8" in reserved_request.json()["detail"]
 
             extra_note_params = {
                 "date_from": "2020-01-01",
@@ -247,6 +319,32 @@ async def _exercise_phase3_domains():
             assert confirmed.json()["transport_check_outcome"] == "confermata"
 
             dispatch_day = request.json()["dispatch_date"][:10]
+            for allowed_headers in (
+                admin_headers,
+                simone_headers,
+                warehouse_headers,
+            ):
+                transport_restaurants = await client.get(
+                    "/api/transport-checks/restaurants",
+                    headers=allowed_headers,
+                )
+                assert transport_restaurants.status_code == 200
+                assert any(
+                    row["id"] == request.json()["restaurant_id"]
+                    and set(row).issubset({"id", "location"})
+                    for row in transport_restaurants.json()
+                )
+            for forbidden_headers in (flaminio_headers, federico_headers):
+                forbidden_transport_restaurants = await client.get(
+                    "/api/transport-checks/restaurants",
+                    headers=forbidden_headers,
+                )
+                assert forbidden_transport_restaurants.status_code == 403
+            anonymous_transport_restaurants = await client.get(
+                "/api/transport-checks/restaurants",
+            )
+            assert anonymous_transport_restaurants.status_code in (401, 403)
+
             transport_checks = await client.get(
                 "/api/admin/transport-checks",
                 headers=admin_headers,
@@ -272,9 +370,22 @@ async def _exercise_phase3_domains():
                 },
             )
             assert simone_transport_checks.status_code == 200
+            warehouse_transport_checks = await client.get(
+                "/api/admin/transport-checks",
+                headers=warehouse_headers,
+                params={
+                    "restaurant_id": request.json()["restaurant_id"],
+                    "date_from": dispatch_day,
+                    "date_to": dispatch_day,
+                },
+            )
+            assert warehouse_transport_checks.status_code == 200
+            assert any(
+                row["id"] == request_id
+                for row in warehouse_transport_checks.json()
+            )
             for forbidden_headers in (
                 flaminio_headers,
-                warehouse_headers,
                 federico_headers,
             ):
                 forbidden_transport_checks = await client.get(

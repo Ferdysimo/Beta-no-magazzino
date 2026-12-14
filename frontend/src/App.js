@@ -103,10 +103,10 @@ const SimoneOnlyRoute = ({ children }) => {
   return children;
 };
 
-const AdminOnlyRoute = ({ children }) => {
+const TransportChecksRoute = ({ children }) => {
   const { restaurant } = useAuth();
 
-  if (restaurant?.role !== 'admin') {
+  if (!['admin', 'magazzino'].includes(restaurant?.role)) {
     return <Navigate to="/home" replace />;
   }
 
@@ -335,9 +335,9 @@ function AppRoutes() {
       } />
       <Route path="/admin/controlli-trasporti" element={
         <ProtectedRoute>
-          <AdminOnlyRoute>
+          <TransportChecksRoute>
             <ControlliTrasportiPage />
-          </AdminOnlyRoute>
+          </TransportChecksRoute>
         </ProtectedRoute>
       } />
       <Route path="/magazzino-bevande" element={

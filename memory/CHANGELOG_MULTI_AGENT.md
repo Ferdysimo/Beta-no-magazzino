@@ -178,6 +178,30 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 ## 📋 LOG MODIFICHE / CHANGE LOG
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
+### [2026-12-14 10:02 CET] - Codex (OpenAI)
+**Tipo**: feature | magazzino | controlli trasporti | permessi
+**File toccati**:
+- `/app/backend/app/routers/warehouse.py`
+- `/app/backend/tests/test_phase3_isolated_integration.py`
+- `/app/frontend/src/{App.js,pages/MagazzinierePage.js,pages/ControlliTrasportiPage.js}`
+- `/app/frontend/src/pages/{MagazzinierePage.test.js,ControlliTrasportiPage.test.js}`
+- `/app/frontend/public/version.json`
+- `/app/memory/{PRD,CHANGELOG_MULTI_AGENT}.md`
+**Descrizione**: Aggiunto alla home Magazziniere il pulsante `Controllo trasporti`, che apre la stessa vista usata da Admin. Backend e route frontend accettano ora i ruoli Admin e Magazziniere; per il selettore locali è stata introdotta una risposta minimale con soli `id` e `location`, senza ampliare l'accesso del Magazziniere all'endpoint amministrativo generale. Federico, locali e anonimi restano esclusi. Il ritorno dalla pagina riporta il Magazziniere alla propria home.
+**Testato**: si (metodo: 2 test frontend dedicati, regressione Nuova richiesta merce, integrazione backend completa su Mongo isolato con matrice ruoli Admin/Simone/Magazziniere/Federico/locale/anonimo, build React produzione e `git diff --check`).
+
+### [2026-12-14 09:55 CET] - Codex (OpenAI)
+**Tipo**: bugfix | magazzino | richieste merce | disponibilita
+**File toccati**:
+- `/app/backend/app/routers/warehouse.py`
+- `/app/backend/tests/{test_warehouse_request_availability.py,test_phase3_isolated_integration.py}`
+- `/app/frontend/src/pages/{NuovaRichiestaPage.js,NuovaRichiestaPage.test.js}`
+- `/app/frontend/public/version.json`
+- `/app/memory/{PRD,CHANGELOG_MULTI_AGENT}.md`
+**Descrizione**: I locali non possono piu richiedere prodotti assenti o quantita gia esaurite da altri DDT pending. Il frontend disabilita prodotti a zero e limita pulsanti/tastierino alla disponibilita reale; il backend ricalcola stock meno prenotazioni al momento di creare o aumentare un DDT e risponde con il prodotto bloccato prima di allocare il numero DDT. In modifica resta utilizzabile la quantita gia prenotata dal DDT, cosi riduzioni e salvataggi legittimi non vengono bloccati. Il controllo all'evasione resta come seconda protezione contro variazioni successive dello stock.
+**Testato**: si (metodo: 20 test backend mirati, 3 test frontend, integrazione backend completa su Mongo isolato, `py_compile`, build React produzione e `git diff --check`; soli warning Hook preesistenti).
+**Note per il prossimo agente**: La serializzazione di creazione/modifica usa un lock di processo coerente con l'attuale singolo worker Uvicorn. Se il deploy passera a piu worker, sostituirlo con una prenotazione/lock Mongo distribuito prima di considerare garantita la concorrenza cross-processo.
+
 ### [2026-12-09 15:45 CET] - Claude Code (Claude Opus 5.5 / Anthropic)
 **Tipo**: bugfix | audit cassa | UI
 **File toccati**:
@@ -194,7 +218,6 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 **Descrizione**: Eseguita sulla VPS, su richiesta esplicita del titolare, l'evasione amministrativa delle 12 richieste merce ancora `pending`: DDT `1554`, `1555`, `1560`, `1561`, `1562`, `1563`, `1564`, `1565`, `1568`, `1569`, `1570`, `1571`. L'operazione ha creato 86 movimenti `evasione` su 18 prodotti e ha lasciato zero richieste pending. Le note visibili in Cronologia Movimenti conservano il formato applicativo ordinario `DDT <numero> -> <locale>`. Unica eccezione autorizzata: `Grana` e passata da `0` a `-25`; non e stato inventato un carico compensativo.
 **Testato**: si (fotografia Mongo precedente; preflight su richieste, prodotti e movimenti; riconciliazione post-operazione `saldo precedente + delta = saldo attuale`; 12 richieste evase; 86 movimenti; 18 prodotti; zero note non standard; zero richieste pending; backend `active`; verifica SHA-256 completa).
 **Note per il prossimo agente**: Operazione `manual-evasioni-20261207T010121Z`, eseguita mentre la produzione era al commit `cc45288`. Backup root-only in `/var/backups/pastasciutta/manual-evasioni-20261207T010121Z`: dump Mongo completo pre-operazione, richieste/prodotti prima e dopo, movimenti del lotto, riconciliazione, checksum e istruzioni di rollback mirato. Non fare un restore completo in produzione dopo la creazione di nuovi dati; usare movimenti compensativi e una revisione specifica come descritto nel file `ROLLBACK_README.txt` del backup.
-
 ### [2026-12-03 11:35 CET] - Codex (OpenAI)
 **Tipo**: feature | notifiche | richieste merce
 **File toccati**:

@@ -7,6 +7,7 @@ const MagazzinierePage = () => {
 
   const mainButtons = [
     { label: 'Scarico verso i locali', path: '/magazzino/richieste-in-arrivo' },
+    { label: 'Controllo trasporti', path: '/admin/controlli-trasporti' },
     { label: 'Carico verso il magazzino', path: '/magazzino/carichi' },
     { label: 'Consulta prodotti magazzino', path: '/magazzino/prodotti' },
   ];

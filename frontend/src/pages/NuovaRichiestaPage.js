@@ -26,6 +26,7 @@ const NuovaRichiestaPage = () => {
   const [search, setSearch] = useState('');
   const [supplierFilter, setSupplierFilter] = useState('');
   const [cart, setCart] = useState({}); // product_id -> qty
+  const [originalCart, setOriginalCart] = useState({});
   const [submitting, setSubmitting] = useState(false);
   const [keypadProductId, setKeypadProductId] = useState(null);
   const [keypadValue, setKeypadValue] = useState('');
@@ -69,6 +70,7 @@ const NuovaRichiestaPage = () => {
           if (it.product_id) c[it.product_id] = it.quantity;
         });
         setCart(c);
+        setOriginalCart(c);
         setExtraNote(r.extra_note || '');
       } catch (e) {
         alert(e?.response?.data?.detail || 'Errore caricamento richiesta');
@@ -107,9 +109,18 @@ const NuovaRichiestaPage = () => {
 
   const hasExtra = extraNote.trim().length > 0;
 
+  // In modifica la disponibilità API include la prenotazione del DDT stesso.
+  // La sua quantità originale va quindi riaggiunta al massimo selezionabile.
+  const maxRequestable = (product) => Math.max(
+    0,
+    Number(product?.real_quantity) || 0,
+  ) + (isEdit ? (Number(originalCart[product?.id]) || 0) : 0);
+
   // Imposta la quantità a un valore ASSOLUTO (usato dal tastierino numerico).
   const setQty = (productId, qty) => {
-    const n = Math.max(0, Math.floor(Number(qty) || 0));
+    const product = products.find(p => p.id === productId);
+    const limit = maxRequestable(product);
+    const n = Math.min(limit, Math.max(0, Math.floor(Number(qty) || 0)));
     setCart(c => {
       const next = { ...c };
       if (n <= 0) delete next[productId];
@@ -122,7 +133,12 @@ const NuovaRichiestaPage = () => {
   // accesso a `c[id]` SOLO dentro il callback, altrimenti tap rapidi consecutivi
   // leggerebbero lo stesso valore "stale" dal closure di React e contribuirebbero
   // un unico +1 (sintomo: l'utente preme +5 ma trova 1).
-  const increment = (p) => setCart(c => ({ ...c, [p.id]: (c[p.id] || 0) + 1 }));
+  const increment = (p) => setCart(c => {
+    const current = c[p.id] || 0;
+    const limit = maxRequestable(p);
+    if (current >= limit) return c;
+    return { ...c, [p.id]: current + 1 };
+  });
   const decrement = (p) => setCart(c => {
     const cur = c[p.id] || 0;
     const next = { ...c };
@@ -132,6 +148,7 @@ const NuovaRichiestaPage = () => {
   });
 
   const openKeypad = (p) => {
+    if (maxRequestable(p) <= 0) return;
     setKeypadProductId(p.id);
     setKeypadValue(String(cart[p.id] || ''));
   };
@@ -142,11 +159,29 @@ const NuovaRichiestaPage = () => {
   };
 
   const confirmKeypad = () => {
-    if (keypadProductId) setQty(keypadProductId, keypadValue);
+    if (keypadProductId) {
+      const product = products.find(p => p.id === keypadProductId);
+      const limit = maxRequestable(product);
+      const requested = Math.max(0, Math.floor(Number(keypadValue) || 0));
+      if (requested > limit) {
+        alert(`Disponibili solo ${limit} per ${product?.name || 'questo prodotto'}.`);
+      }
+      setQty(keypadProductId, requested);
+    }
     closeKeypad();
   };
 
   const handleSubmit = async () => {
+    const unavailableSelection = products.find(
+      p => (cart[p.id] || 0) > maxRequestable(p)
+    );
+    if (unavailableSelection) {
+      alert(
+        `Disponibilità cambiata per ${unavailableSelection.name}: `
+        + `puoi richiederne al massimo ${maxRequestable(unavailableSelection)}.`
+      );
+      return;
+    }
     const items = products
       .filter(p => cart[p.id] > 0)
       .map(p => ({
@@ -170,6 +205,9 @@ const NuovaRichiestaPage = () => {
       navigate(`/ddt/${res.data.id || editId}`);
     } catch (e) {
       alert(e.response?.data?.detail || 'Errore invio richiesta');
+      if (e.response?.status === 409) {
+        await fetchProducts();
+      }
     } finally {
       setSubmitting(false);
     }
@@ -218,11 +256,13 @@ const NuovaRichiestaPage = () => {
           <div className="space-y-3">
             {filtered.map(p => {
               const qty = cart[p.id] || 0;
+              const available = maxRequestable(p);
+              const unavailable = available <= 0;
               return (
                 <div
                   key={p.id}
                   data-testid={`prod-card-${p.id}`}
-                  className={`bg-white border rounded-xl p-3 flex items-start gap-3 shadow-sm transition-all ${qty > 0 ? 'border-[#F5C518] ring-2 ring-[#F5C518]/30' : 'border-gray-200'}`}
+                  className={`bg-white border rounded-xl p-3 flex items-start gap-3 shadow-sm transition-all ${qty > 0 ? 'border-[#F5C518] ring-2 ring-[#F5C518]/30' : 'border-gray-200'} ${unavailable ? 'opacity-60' : ''}`}
                 >
                   <div className="w-24 h-24 sm:w-28 sm:h-28 rounded-lg bg-gray-50 overflow-hidden flex-shrink-0 border border-gray-100">
                     {p.image_url ? (
@@ -242,9 +282,12 @@ const NuovaRichiestaPage = () => {
                         Magazzino: <strong className="ml-1">{p.quantity ?? 0}</strong>
                       </span>
                       <span className="inline-flex items-center px-2 py-0.5 rounded bg-emerald-50 text-emerald-700 border border-emerald-100">
-                        Reali: <strong className="ml-1">{p.real_quantity ?? 0}</strong>
+                        Disponibili: <strong className="ml-1">{available}</strong>
                       </span>
                     </div>
+                    {unavailable && (
+                      <div className="mt-1.5 text-xs font-semibold text-red-600">Non disponibile</div>
+                    )}
 
                     {/* Quantity picker */}
                     <div className="mt-2 flex items-center gap-2">
@@ -252,7 +295,8 @@ const NuovaRichiestaPage = () => {
                         type="button"
                         data-testid={`dec-${p.id}`}
                         onClick={() => decrement(p)}
-                        className="w-11 h-11 flex items-center justify-center bg-gray-100 hover:bg-gray-200 rounded-lg text-gray-700 border border-gray-200 active:scale-95 transition-transform"
+                        disabled={qty <= 0}
+                        className="w-11 h-11 flex items-center justify-center bg-gray-100 hover:bg-gray-200 rounded-lg text-gray-700 border border-gray-200 active:scale-95 transition-transform disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <Minus size={22} />
                       </button>
@@ -260,7 +304,8 @@ const NuovaRichiestaPage = () => {
                         type="button"
                         data-testid={`qty-${p.id}`}
                         onClick={() => openKeypad(p)}
-                        className={`w-16 h-11 flex items-center justify-center rounded-lg border text-lg font-bold transition-colors ${qty > 0 ? 'bg-[#F5C518] border-[#F5C518] text-gray-900' : 'bg-white border-gray-300 text-gray-600'}`}
+                        disabled={unavailable}
+                        className={`w-16 h-11 flex items-center justify-center rounded-lg border text-lg font-bold transition-colors disabled:cursor-not-allowed ${qty > 0 ? 'bg-[#F5C518] border-[#F5C518] text-gray-900' : 'bg-white border-gray-300 text-gray-600'}`}
                       >
                         {qty}
                       </button>
@@ -268,7 +313,8 @@ const NuovaRichiestaPage = () => {
                         type="button"
                         data-testid={`inc-${p.id}`}
                         onClick={() => increment(p)}
-                        className="w-11 h-11 flex items-center justify-center bg-[#F5C518] hover:bg-[#E5B418] rounded-lg text-gray-900 border border-[#E5B418] active:scale-95 transition-transform"
+                        disabled={unavailable || qty >= available}
+                        className="w-11 h-11 flex items-center justify-center bg-[#F5C518] hover:bg-[#E5B418] rounded-lg text-gray-900 border border-[#E5B418] active:scale-95 transition-transform disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <Plus size={22} />
                       </button>

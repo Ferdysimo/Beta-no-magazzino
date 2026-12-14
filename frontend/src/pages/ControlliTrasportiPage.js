@@ -58,7 +58,7 @@ const statusDetails = {
 
 const ControlliTrasportiPage = () => {
   const navigate = useNavigate();
-  const { token } = useAuth();
+  const { token, restaurant } = useAuth();
   const [restaurants, setRestaurants] = useState([]);
   const [restaurantId, setRestaurantId] = useState('');
   const [month, setMonth] = useState(currentMonth);
@@ -73,7 +73,7 @@ const ControlliTrasportiPage = () => {
 
   useEffect(() => {
     let cancelled = false;
-    axios.get(`${API}/admin/restaurants`, {
+    axios.get(`${API}/transport-checks/restaurants`, {
       headers: { Authorization: `Bearer ${token}` },
     }).then((response) => {
       if (cancelled) return;
@@ -134,11 +134,11 @@ const ControlliTrasportiPage = () => {
           </div>
           <button
             type="button"
-            onClick={() => navigate('/home')}
+            onClick={() => navigate(restaurant?.role === 'magazzino' ? '/magazzino' : '/home')}
             className="inline-flex items-center gap-2 px-3 py-2 border border-gray-300 bg-white text-gray-700 hover:bg-gray-100 rounded text-sm font-semibold"
           >
             <ArrowLeft size={16} aria-hidden="true" />
-            Home
+            {restaurant?.role === 'magazzino' ? 'Magazzino' : 'Home'}
           </button>
         </div>
 

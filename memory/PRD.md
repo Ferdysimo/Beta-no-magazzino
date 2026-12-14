@@ -453,6 +453,14 @@ pending -> annullata
 - il locale crea la richiesta;
 - la disponibilita mostrata tiene conto delle richieste pending degli altri
   locali;
+- un prodotto con disponibilita reale zero resta visibile ma non puo essere
+  selezionato; i comandi non superano mai la quantita disponibile;
+- creazione e modifica vengono validate anche dal backend contro stock e
+  prenotazioni `pending`: se la disponibilita e cambiata, il DDT non viene
+  salvato e il locale riceve il nome del prodotto e la quantita ancora
+  disponibile. Modificando un DDT, la quantita che quel DDT aveva gia prenotato
+  resta riducibile o confermabile, ma non puo essere aumentata senza nuova
+  disponibilita;
 - il Magazziniere evade e lo stock viene decrementato;
 - il locale conferma la ricezione o segnala un problema;
 - conferma ed errore richiedono il nome della persona che ha controllato la
@@ -464,8 +472,10 @@ pending -> annullata
   disservizio SMTP non blocca il locale e la notifica viene ritentata con
   attesa crescente fino alla consegna. Le credenziali del mittente esistono
   soltanto nelle variabili ambiente del backend;
-- Admin e Simone consultano i controlli per locale e mese nella pagina
-  `Controlli trasporti`; Federico, Magazziniere e locali non vi accedono;
+- Admin, Simone e Magazziniere consultano i controlli per locale e mese nella
+  pagina `Controlli trasporti`; il Magazziniere vi accede dalla propria home e
+  riceve dal backend soltanto identificativo e nome dei locali necessari al
+  filtro. Federico, locali e anonimi non vi accedono;
 - il campo libero `extra` resta salvato nella richiesta originale. Dalla pagina
   `Analisi magazzino`, Admin, Simone e Magazziniere possono aprire la finestra
   sola lettura `Campi extra`, filtrarla per data di creazione e raggiungere il
