@@ -443,6 +443,12 @@ possono piu riportarlo sotto zero. Il controllo viene eseguito prima delle
 operazioni con piu prodotti e nuovamente nell'aggiornamento atomico del singolo
 saldo, restituendo un conflitto con quantita disponibile e richiesta.
 
+Eccezione: i prodotti del fornitore `Gioia` (anagrafica magazzino, senza
+distinzione tra maiuscole e minuscole e ignorando spazi esterni) possono
+andare sotto zero in evasione e in modifica/cancellazione dei carichi.
+Sono richiedibili anche oltre la disponibilita netta, che resta visibile
+con il suo segno. Scarti e forzature manuali mantengono i propri vincoli.
+
 Richieste merce:
 
 ```text
@@ -453,9 +459,9 @@ pending -> annullata
 - il locale crea la richiesta;
 - la disponibilita mostrata tiene conto delle richieste pending degli altri
   locali;
-- un prodotto con disponibilita reale zero resta visibile ma non puo essere
+- salvo Gioia, un prodotto con disponibilita reale zero resta visibile ma non puo essere
   selezionato; i comandi non superano mai la quantita disponibile;
-- creazione e modifica vengono validate anche dal backend contro stock e
+- per i prodotti non Gioia, creazione e modifica vengono validate anche dal backend contro stock e
   prenotazioni `pending`: se la disponibilita e cambiata, il DDT non viene
   salvato e il locale riceve il nome del prodotto e la quantita ancora
   disponibile. Modificando un DDT, la quantita che quel DDT aveva gia prenotato

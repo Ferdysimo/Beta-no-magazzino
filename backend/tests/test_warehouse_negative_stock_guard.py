@@ -30,6 +30,8 @@ class _Products:
         if alternatives:
             quantity = self.doc["quantity"]
             matches = any(
+                bool(condition["supplier"].fullmatch(self.doc.get("supplier", "")))
+                if "supplier" in condition else
                 ("$lt" in condition["quantity"] and quantity < condition["quantity"]["$lt"])
                 or ("$gte" in condition["quantity"] and quantity >= condition["quantity"]["$gte"])
                 for condition in alternatives
@@ -60,6 +62,19 @@ TOKEN = {
     "restaurant_name": "Magazzino",
     "role": "magazzino",
 }
+
+
+@pytest.mark.parametrize("stock", [1, 0, -2])
+def test_gioia_can_cross_zero_and_logs_real_balance(monkeypatch, stock):
+    database = _database(stock)
+    database.products.doc.update(id="cola", name="Cola", supplier=" GioIA ")
+    monkeypatch.setattr(warehouse, "db", database)
+    asyncio.run(warehouse._ensure_stock_deltas_allowed({"cola": -3}))
+    balance = asyncio.run(warehouse._apply_stock_delta(
+        "cola", -3, "evasione", "richiesta", "ddt-1", TOKEN,
+    ))
+    assert balance == stock - 3
+    assert database.stock_movements.docs[0]["balance_after"] == balance
 
 
 def test_non_negative_stock_cannot_cross_below_zero(monkeypatch):

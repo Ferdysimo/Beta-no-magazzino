@@ -178,6 +178,14 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 ## 📋 LOG MODIFICHE / CHANGE LOG
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
+### [2026-12-19 15:52 CET] - Codex (OpenAI)
+**Tipo**: feature | magazzino | disponibilita Gioia
+**File toccati**:
+- `backend/app/routers/warehouse.py`, `backend/tests/test_warehouse_{request_availability,negative_stock_guard}.py`
+- `frontend/src/pages/NuovaRichiestaPage{,.test}.js`, `memory/{PRD,CHANGELOG_MULTI_AGENT}.md`
+**Descrizione**: Il fornitore Gioia da catalogo permette richieste oltre disponibilita, evasione e rettifiche dei carichi sotto zero. La pagina usa il flag backend e mostra il netto reale. Nessuna deroga per gli altri prodotti nei DDT misti, scarti o forzature manuali.
+**Testato**: 21 test backend (disponibilita, saldi, scarti e forzature) e 4 frontend NuovaRichiestaPage superati. Nessun deploy o intervento sui dati.
+
 ### [2026-12-14 10:02 CET] - Codex (OpenAI)
 **Tipo**: feature | magazzino | controlli trasporti | permessi
 **File toccati**:

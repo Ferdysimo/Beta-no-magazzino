@@ -1,4 +1,5 @@
 import asyncio
+import re
 import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Dict, Optional
@@ -98,6 +99,13 @@ def _clean_transport_checker_name(value: str) -> str:
     return checker_name
 
 
+_GIOIA_SUPPLIER = re.compile(r"^\s*gioia\s*$", re.IGNORECASE)
+
+
+def _allows_negative_stock(product: dict) -> bool:
+    return bool(_GIOIA_SUPPLIER.fullmatch(product.get("supplier") or ""))
+
+
 async def _ensure_request_quantities_available(
     items: list,
     *,
@@ -133,7 +141,7 @@ async def _ensure_request_quantities_available(
     product_ids = list(requested_by_product)
     product_docs = await db.products.find(
         {"id": {"$in": product_ids}},
-        {"_id": 0, "id": 1, "name": 1, "quantity": 1},
+        {"_id": 0, "id": 1, "name": 1, "quantity": 1, "supplier": 1},
     ).to_list(len(product_ids))
     products_by_id = {str(product.get("id")): product for product in product_docs}
 
@@ -170,6 +178,8 @@ async def _ensure_request_quantities_available(
                 status_code=409,
                 detail=f"{display_name} non è più disponibile in magazzino",
             )
+        if _allows_negative_stock(product):
+            continue
         stock = int(product.get("quantity") or 0)
         reserved = pending_by_product.get(product_id, 0)
         available = max(
@@ -679,7 +689,8 @@ async def get_warehouse_products_for_request(token_data: dict = Depends(verify_t
         qty = int(p.get("quantity", 0) or 0)
         pending = int(pending_map.get(p["id"], 0))
         p["quantity"] = qty
-        p["real_quantity"] = max(0, qty - pending)
+        p["allows_negative_stock"] = _allows_negative_stock(p)
+        p["real_quantity"] = qty - pending if p["allows_negative_stock"] else max(0, qty - pending)
     return products
 
 @router.post("/richieste")
@@ -1301,9 +1312,9 @@ async def _ensure_stock_deltas_allowed(deltas: Dict[str, int]) -> None:
             continue
         product = await db.products.find_one(
             {"id": product_id},
-            {"_id": 0, "name": 1, "quantity": 1},
+            {"_id": 0, "name": 1, "quantity": 1, "supplier": 1},
         )
-        if not product:
+        if not product or _allows_negative_stock(product):
             continue
         current = int(product.get("quantity", 0) or 0)
         if current >= 0 and current + delta < 0:
@@ -1345,6 +1356,7 @@ async def _apply_stock_delta(
         # For balances already at zero or above, require enough stock in the
         # same atomic update so concurrent requests cannot cross below zero.
         query["$or"] = [
+            {"supplier": _GIOIA_SUPPLIER},
             {"quantity": {"$lt": 0}},
             {"quantity": {"$gte": abs(int(delta))}},
         ]

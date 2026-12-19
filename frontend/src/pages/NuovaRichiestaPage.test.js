@@ -94,6 +94,21 @@ describe('NuovaRichiestaPage disponibilità', () => {
     expect(container.querySelector('[data-testid="qty-cinghiale"]').disabled).toBe(true);
   });
 
+  test('Gioia resta selezionabile anche con saldo negativo', async () => {
+    axios.get.mockResolvedValue({ data: [{
+      id: 'cola', name: 'Cola', supplier: 'Gioia', quantity: 0,
+      real_quantity: -2, allows_negative_stock: true,
+    }] });
+    await act(async () => root.render(<NuovaRichiestaPage />));
+    await flush();
+    const card = container.querySelector('[data-testid="prod-card-cola"]');
+    expect(card.textContent).toContain('Disponibili: -2');
+    const qty = card.querySelector('[data-testid="qty-cola"]');
+    expect(qty.disabled).toBe(false);
+    act(() => card.querySelector('[data-testid="inc-cola"]').click());
+    expect(qty.textContent).toBe('1');
+  });
+
   test('i pulsanti non superano la disponibilità reale', async () => {
     await act(async () => root.render(<NuovaRichiestaPage />));
     await flush();

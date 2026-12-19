@@ -111,10 +111,13 @@ const NuovaRichiestaPage = () => {
 
   // In modifica la disponibilità API include la prenotazione del DDT stesso.
   // La sua quantità originale va quindi riaggiunta al massimo selezionabile.
-  const maxRequestable = (product) => Math.max(
-    0,
-    Number(product?.real_quantity) || 0,
-  ) + (isEdit ? (Number(originalCart[product?.id]) || 0) : 0);
+  const availableQuantity = (product) => {
+    const net = (Number(product?.real_quantity) || 0)
+      + (isEdit ? (Number(originalCart[product?.id]) || 0) : 0);
+    return product?.allows_negative_stock ? net : Math.max(0, net);
+  };
+  const maxRequestable = (product) => product?.allows_negative_stock
+    ? Number.MAX_SAFE_INTEGER : availableQuantity(product);
 
   // Imposta la quantità a un valore ASSOLUTO (usato dal tastierino numerico).
   const setQty = (productId, qty) => {
@@ -256,8 +259,9 @@ const NuovaRichiestaPage = () => {
           <div className="space-y-3">
             {filtered.map(p => {
               const qty = cart[p.id] || 0;
-              const available = maxRequestable(p);
-              const unavailable = available <= 0;
+              const available = availableQuantity(p);
+              const limit = maxRequestable(p);
+              const unavailable = limit <= 0;
               return (
                 <div
                   key={p.id}
@@ -313,7 +317,7 @@ const NuovaRichiestaPage = () => {
                         type="button"
                         data-testid={`inc-${p.id}`}
                         onClick={() => increment(p)}
-                        disabled={unavailable || qty >= available}
+                        disabled={unavailable || qty >= limit}
                         className="w-11 h-11 flex items-center justify-center bg-[#F5C518] hover:bg-[#E5B418] rounded-lg text-gray-900 border border-[#E5B418] active:scale-95 transition-transform disabled:opacity-40 disabled:cursor-not-allowed"
                       >
                         <Plus size={22} />

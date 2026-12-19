@@ -74,6 +74,20 @@ def _database(*, stock=10, pending=None, include_product=True):
     )
 
 
+def test_gioia_exception_uses_catalog_and_only_applies_to_its_rows(monkeypatch):
+    database = _database(stock=0)
+    database.products.rows.append({"id": "cola", "supplier": "GIOIA", "quantity": -1})
+    monkeypatch.setattr(warehouse, "db", database)
+    drink = _item(3, "cola", "Cola")
+    asyncio.run(warehouse._ensure_request_quantities_available([drink]))
+    with pytest.raises(HTTPException) as exc:
+        asyncio.run(warehouse._ensure_request_quantities_available([
+            drink, dict(_item(1), supplier="Gioia"),
+        ]))
+    assert exc.value.status_code == 409
+    assert "cinghiale" in exc.value.detail
+
+
 def test_zero_stock_product_cannot_be_requested(monkeypatch):
     monkeypatch.setattr(warehouse, "db", _database(stock=0))
 
