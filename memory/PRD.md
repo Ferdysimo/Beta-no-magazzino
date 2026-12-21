@@ -209,12 +209,65 @@ Contratti:
 WebSocket notifica le variazioni al tenant corretto. Se non e disponibile, il
 polling mantiene le pagine aggiornate senza cambiare la fonte di verita.
 
-Nella Cassa desktop di Flaminio una colonna fissa a destra mostra tutte le
-bevande del catalogo effettivo, con nome, sigla e contatore giornaliero. Il
-pulsante verde `+` registra una vendita, mentre il pulsante rosso `-` storna
-l'ultima vendita della stessa sigla senza permettere valori negativi. Queste
-azioni usano il flusso `beverage_sales` gia esistente e aggiornano la relativa
-giacenza; non modificano direttamente le righe del Report giornaliero.
+La vecchia colonna `+`/`-` delle bevande nella Cassa di Flaminio e stata rimossa
+il 2 settembre 2026; le API `beverage_sales` restano ma nessuna pagina le usa.
+
+**Chat bevande (pilota, solo Flaminio).** La Cassa ha una sola chat per paste e
+bevande, anche nello stesso messaggio. Una bevanda e quantita + sigla del
+catalogo (`1C`, `2 AL`, `-1C` per lo storno; un messaggio `-C` da solo e uno
+storno): senza numero la sigla resta testo della comanda (`carb c`). Le
+bevande vengono tolte dal testo: `CARB 1C` manda in cucina solo `CARB` e
+registra `1C` collegata alla comanda (numero mostrato nell'elenco bevande);
+`1b 2c 3al` registra tre bevande senza creare ordini ne consumare numeri. Lo
+stesso vale modificando una comanda dalla Cassa. A parita di sigla prevale la
+pasta. Il backend rifiuta con 400 una comanda (nuova o modificata) che contiene
+bevande, anche da client vecchi. Le bevande di un invio si registrano tutte o
+nessuna. Contratti:
+
+- ogni invio e una riga della collection `beverage_sale_entries`
+  (locale, data di Roma, sigla, quantita con segno, autore, ora); non crea
+  ordini, non usa la numerazione delle paste e non compare su bollitori,
+  Tablet Generale, Monitor Clienti, testo paste, Numeri o Analisi;
+- le vendite del giorno sono sempre ricalcolate dalle righe valide, quindi un
+  errore si corregge in qualunque momento modificando o cancellando la riga,
+  oppure inviando uno storno, anche dopo altri clienti;
+- sigle sconosciute e quantita fuori da 1-99 sono rifiutate; nessuna
+  operazione (storno, modifica, cancellazione) puo portare sotto zero il totale
+  di una sigla nella giornata;
+- cancellazioni e modifiche non eliminano la riga: restano autore, ora e
+  valori prima/dopo nel documento;
+- il locale Flaminio scrive solo sulla giornata corrente e legge il proprio
+  storico; Federico, Admin e Simone leggono e correggono anche le giornate
+  chiuse; magazzino, altri locali e anonimi non accedono;
+- in Cassa, sotto la chat, il riquadro `Bevande di oggi` mostra i totali e
+  apre l'elenco per correggere le righe;
+- nel Report il riquadro `Bevande` sta sotto `Paste`, separato e nello stesso
+  stile: testo auto-compilato con gli invii, `Tot bevande` e `Tot €` a prezzi di
+  catalogo;
+- nelle giornate con almeno un invio in chat (anche poi cancellato) il
+  `Magazzino Sera` non si conta: il backend lo scrive in
+  `beverage_daily_counts` come mattina + carico - scarti - vendite chat
+  (`sera_from_chat: true`), ignora la sera inviata a mano e lo riallinea a ogni
+  invio, modifica, cancellazione, salvataggio di mattina/carico/scarti e lettura
+  live del Report. Cosi `Vendite Bevande`, Cash sera, storico, Analisi ed Excel
+  coincidono con la chat, e la mattina del giorno dopo eredita questo magazzino.
+  Nel Report la sera e in sola lettura con l'etichetta `auto dalla chat`; un
+  valore negativo indica che manca la mattina o il carico. Le giornate senza
+  chat restano al conteggio manuale;
+- limite noto preesistente: una sera esattamente 0 e trattata come "non
+  contata" (vendite = -scarti) da tutte le formule; con la chat succede solo se
+  una bevanda finisce del tutto.
+
+**Calcolatrice conto (Cassa Flaminio).** Al centro della barra gialla la
+Cassa mostra il conto del cliente: somma il prezzo di ogni pasta (dizionario
+paste del locale, una pasta per comanda) e di ogni bevanda (prezzo di catalogo
+per quantita, lo storno sottrae) inviate dall'ultimo azzeramento. Il conto
+segue le correzioni: comanda modificata, bevanda corretta o cancellata dal
+riquadro e comanda cancellata aggiornano subito il totale. Le paste non
+riconosciute compaiono in rosso con `?` e non sono sommate. Il tasto BLOC
+MAIUSC (o il pulsante accanto) azzera il conto e lo mette da parte; premuto
+a conto vuoto richiama il conto precedente. E solo un aiuto al cassiere:
+non salva nulla.
 
 ### 6.2 Chiusura della giornata
 

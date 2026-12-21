@@ -1,10 +1,12 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { DEFAULT_PASTA_PRICES, findPasta } from '../utils/pastaMatch';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import axios from 'axios';
 import { Maximize2, X } from 'lucide-react';
 import { useAuth } from '../contexts/AuthContext';
 import { useOrders } from '../contexts/OrderContext';
 import Header from '../components/Header';
+import BevandeChat from '../components/BevandeChat';
 import { safeArithmeticValue } from '../utils/safeArithmetic';
 import { sanitizeVersHtml, versHasMixedColors } from '../utils/versHtml';
 
@@ -33,18 +35,6 @@ export const buildReportWriteContext = ({
   };
 };
 
-// Listino paste (prezzi modificabili in un solo punto)
-const DEFAULT_PASTA_PRICES = [
-  { sigla: 'CARB',    price: 8 },
-  { sigla: 'AMAT',    price: 8 },
-  { sigla: 'CACIO',   price: 8 },
-  { sigla: 'PESTO',   price: 8 },
-  { sigla: 'TART',    price: 8 },
-  { sigla: 'RAGU',    price: 8 },
-  { sigla: 'POM',     price: 7 },
-  { sigla: 'CARZUC',  price: 8 },
-];
-
 // Banconote / monete
 const CASH_DENOMINATIONS = [
   { key: 'big100', label: '100',       mode: 'count',   value: 100        },
@@ -59,32 +49,7 @@ const CASH_DENOMINATIONS = [
   { key: 'c10',    label: '0,10',      mode: 'count',   value: 0.1        },
 ];
 
-// Riconoscimento sigla pasta — REGOLA: tra il numero d'ordine e la sigla
-// possono esserci SOLO spazi/whitespace. Qualunque altro carattere (lettere,
-// trattini, punteggiatura) tra numero e sigla → NON riconosciuta.
-// Esempi:
-//   "42 CARB - PIET"   → ✓ riconosciuta (subito CARB dopo 42)
-//   "42 CARB asporto"  → ✓ riconosciuta
-//   "42 PIETRO CARB"   → ✗ NON riconosciuta (PIETRO tra 42 e CARB)
-//   "42 - CARB"        → ✗ NON riconosciuta ('-' tra 42 e CARB)
-//   "CARB tavolo 5"    → ✓ riconosciuta (nessun numero, sigla a inizio)
-// XL: se presente come parola intera nella riga → NON riconosciuta (manuale)
-export const findPasta = (line, dict) => {
-  if (!line) return null;
-  const upper = String(line).toUpperCase();
-  if (/\bXL\b/.test(upper)) return null;
-  const list = (dict && dict.length) ? dict : DEFAULT_PASTA_PRICES;
-  const ordered = [...list].sort((a, b) => b.sigla.length - a.sigla.length);
-  for (const p of ordered) {
-    // Dopo la sigla non può iniziare un'altra parola: usiamo le categorie
-    // Unicode invece di `\b`, che in JavaScript considera lettere accentate
-    // come caratteri non alfabetici (e riconoscerebbe erroneamente `CARBà`).
-    const escaped = p.sigla.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-    const re = new RegExp(`^\\s*(?:\\d+\\s+)?${escaped}(?![\\p{L}\\p{M}\\p{N}_])`, 'iu');
-    if (re.test(upper)) return p;
-  }
-  return null;
-};
+export { findPasta };
 
 // Valuta un'espressione aritmetica.
 // Il "=" iniziale è opzionale: anche scrivendo "10+5" il calcolo viene eseguito.
@@ -268,6 +233,11 @@ const ReportBetaPageInner = () => {
     && effectiveRestaurant?.id === urlRid
     ? (effectiveRestaurant.location || effectiveRestaurant.username || '')
     : '';
+  // Chat bevande: pilota limitato a Flaminio (il backend lo verifica comunque).
+  const bevandeChatRestaurant = canImpersonate ? effectiveRestaurant : restaurant;
+  const showBevandeChat = [bevandeChatRestaurant?.location, bevandeChatRestaurant?.username]
+    .some(value => String(value || '').trim().toLowerCase() === 'flaminio')
+    && (!historicalMode || !canImpersonate || bevandeChatRestaurant?.id === urlRid);
   const showAdminLiveRevenue = restaurant?.role === 'admin'
     && String(restaurant?.username || '').trim().toLowerCase() === 'admin';
   const [pasteText, setPasteText] = useState('');
@@ -278,6 +248,9 @@ const ReportBetaPageInner = () => {
   const [pastaDict, setPastaDict] = useState(DEFAULT_PASTA_PRICES);
   // Vendite bevande: lette dal backend, refresh periodico
   const [beverages, setBeverages] = useState([]);   // {sigla, name, price}
+  // Chat bevande (pilota Flaminio): totali inviati dalla Cassa. Nelle giornate
+  // con invii in chat le vendite bevande e il Magazzino Sera seguono la chat.
+  const [chatBev, setChatBev] = useState({ totals: {}, hasEntries: false });
   const [bevCounts, setBevCounts] = useState({});   // {sigla: {mattina, inUsc, scarti, sera}}
   // Riepilogo cassa Flaminio (persistente su DB) + SPICCI + CASSETTO
   const [cashRow, setCashRow] = useState(() => {
@@ -1043,6 +1016,7 @@ const ReportBetaPageInner = () => {
   }, [cash]);
 
   // Aggrego le vendite bevande
+  const bevChatDay = showBevandeChat && chatBev.hasEntries;
   const bevSales = useMemo(() => {
     return beverages.map(b => {
       const c = bevCounts[b.sigla] || {};
@@ -1050,11 +1024,29 @@ const ReportBetaPageInner = () => {
       const u = evaluateValue(c.inUsc);
       const sc = evaluateValue(c.scarti);
       const se = evaluateValue(c.sera);
-      const qty = (se === 0 ? 0 : (m + u - se)) - sc;
+      // Giornata con chat: vendite = invii della chat (il backend scrive la
+      // sera come mattina + carico - scarti - vendite, quindi i conti tornano).
+      const qty = bevChatDay
+        ? Number(chatBev.totals[b.sigla] || 0)
+        : (se === 0 ? 0 : (m + u - se)) - sc;
       const inc = qty * (b.price || 0);
       return { sigla: b.sigla, name: b.name, qty, inc };
     });
-  }, [beverages, bevCounts]);
+  }, [beverages, bevCounts, bevChatDay, chatBev.totals]);
+  // Magazzino Sera calcolato dalla chat, mostrato subito senza attendere il poll.
+  const bevSeraFromChat = useMemo(() => {
+    if (!bevChatDay) return {};
+    return Object.fromEntries(beverages.map(b => {
+      const c = bevCounts[b.sigla] || {};
+      const stock = evaluateValue(c.mattina) + evaluateValue(c.inUsc)
+        - evaluateValue(c.scarti) - Number(chatBev.totals[b.sigla] || 0);
+      return [b.sigla, stock];
+    }));
+  }, [bevChatDay, beverages, bevCounts, chatBev.totals]);
+  const bevPricesBySigla = useMemo(
+    () => Object.fromEntries(beverages.map(b => [b.sigla, Number(b.price || 0)])),
+    [beverages],
+  );
   const bevTotalQty = bevSales.reduce((s, r) => s + r.qty, 0);
   const bevTotalInc = bevSales.reduce((s, r) => s + r.inc, 0);
 
@@ -1241,10 +1233,13 @@ const ReportBetaPageInner = () => {
 
         {/* Layout: paste a sinistra (~14%) + tutto il resto a destra (~86%) */}
         <div className="grid grid-cols-1 lg:grid-cols-[14fr_86fr] xl:grid-cols-[minmax(250px,1fr)_4fr] gap-3 lg:gap-2 lg:flex-1 lg:min-h-0">
+          <div className="flex flex-col gap-3 lg:gap-2 lg:min-h-0">
           {/* ============== SINISTRA — PASTE ============== */}
           <section
             data-testid="report-paste-panel"
             className={`bg-white rounded border border-gray-200 p-2 flex flex-col lg:min-h-0 ${
+              showBevandeChat ? 'lg:flex-[3]' : 'lg:flex-1'
+            } ${
               readOnlyHistorical ? 'pointer-events-auto' : ''
             }`}
           >
@@ -1425,6 +1420,27 @@ const ReportBetaPageInner = () => {
               </div>
             )}
           </section>
+
+          {/* ============== SINISTRA (sotto) — BEVANDE chat, pilota Flaminio ============== */}
+          {showBevandeChat && (
+            <section
+              data-testid="report-bevande-panel"
+              className="bg-white rounded border border-gray-200 p-2 flex flex-col lg:min-h-0 lg:flex-[2] pointer-events-auto"
+            >
+              <h2 className="text-xs font-bold text-gray-800 uppercase text-center mb-1">Bevande</h2>
+              <BevandeChat
+                token={token}
+                layout="report"
+                date={historicalMode ? urlDate : ''}
+                restaurantId={historicalMode ? urlRid : ''}
+                canWrite={historicalMode ? canImpersonate : true}
+                onData={setChatBev}
+                siglaOrder={beverages.map(b => b.sigla)}
+                prices={bevPricesBySigla}
+              />
+            </section>
+          )}
+          </div>
 
           {/* ============== DESTRA — CASSA + AREA FUTURA ============== */}
           <section className="flex flex-col gap-3 lg:gap-1.5 lg:min-h-0">
@@ -2005,6 +2021,9 @@ const ReportBetaPageInner = () => {
             >
               <div className="flex items-baseline justify-center mb-1">
                 <h2 className="text-xs font-bold text-gray-800 uppercase">Magazzino Sera</h2>
+                {bevChatDay && (
+                  <span data-testid="mag-sera-auto-badge" className="ml-2 text-[9px] font-semibold uppercase text-emerald-700">auto dalla chat</span>
+                )}
               </div>
               {beverages.length === 0 ? (
                 <div className="h-11 flex items-center justify-center text-xs text-gray-400 italic">
@@ -2024,6 +2043,36 @@ const ReportBetaPageInner = () => {
                     const total = (casseEmpty && sfuseEmpty) ? null : (casseN * PEZZI_PER_CASSA + sfuseN);
                     const isFormulaCasse = isFormulaExpr(casseRaw);
                     const isFormulaSfuse = isFormulaExpr(sfuseRaw);
+                    if (bevChatDay) {
+                      const stock = bevSeraFromChat[b.sigla] ?? 0;
+                      const casse = stock > 0 ? Math.floor(stock / PEZZI_PER_CASSA) : 0;
+                      const sfuse = stock > 0 ? stock - casse * PEZZI_PER_CASSA : stock;
+                      return (
+                        <div
+                          key={b.sigla}
+                          data-testid={`mag-sera-${b.sigla}`}
+                          className="min-w-0 flex flex-col lg:flex-1 lg:min-w-[90px]"
+                          title={`Calcolato dalla chat: mattina + carico - scarti - vendite = ${stock}`}
+                        >
+                          <label className="text-[10px] font-semibold text-gray-600 text-center leading-none mb-0.5 truncate">
+                            {b.sigla}
+                          </label>
+                          <div className="flex gap-1">
+                            <div data-testid={`bev-mag-sera-casse-${b.sigla}`} className="w-1/2 h-10 lg:h-9 rounded border border-gray-200 bg-gray-100 flex items-center justify-center font-semibold text-base lg:text-sm text-gray-700">
+                              {casse || ''}
+                            </div>
+                            <div data-testid={`bev-mag-sera-sfuse-${b.sigla}`} className={`w-1/2 h-10 lg:h-9 rounded border flex items-center justify-center font-semibold text-base lg:text-sm ${stock < 0 ? 'border-red-300 bg-red-50 text-red-700' : 'border-gray-200 bg-gray-100 text-gray-700'}`}>
+                              {sfuse || (casse ? '' : '0')}
+                            </div>
+                          </div>
+                          <div className="flex gap-1 -mt-0.5">
+                            <span className="w-1/2 text-[9px] text-gray-500 text-center leading-none">casse</span>
+                            <span className="w-1/2 text-[9px] text-gray-500 text-center leading-none">unità</span>
+                          </div>
+                          <span data-testid={`bev-mag-sera-total-${b.sigla}`} className="hidden">{stock}</span>
+                        </div>
+                      );
+                    }
                     return (
                       <div
                         key={b.sigla}

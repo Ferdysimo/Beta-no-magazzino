@@ -1,5 +1,11 @@
 from .auth import LoginRequest, LoginResponse, LocalRestaurantCreate, RestaurantCreate, RestaurantResponse
-from .beverages import BeverageCaricoCreate, BeverageCaricoItem, BeverageDailyUpsert
+from .beverages import (
+    BeverageCaricoCreate,
+    BeverageCaricoItem,
+    BeverageDailyUpsert,
+    BeverageEntryCreate,
+    BeverageEntryUpdate,
+)
 from .diagnostics import (
     DiagnosticDeviceRegistryUpdate,
     FrontendDiagnosticsPayload,

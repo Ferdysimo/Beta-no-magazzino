@@ -1,8 +1,12 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useMemo, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { useOrders } from '../contexts/OrderContext';
 import Header from '../components/Header';
+import BevandeChat from '../components/BevandeChat';
+import { beveragesToText, splitOrderText } from '../utils/beverageEntry';
+import CassaCalculator from '../components/CassaCalculator';
+import { beverageCalcItem, pastaCalcItem, resolveCalcItems } from '../utils/cassaCalculator';
 import { Edit2, Trash2, Check, Loader2, AlertCircle, Printer, Settings2, X } from 'lucide-react';
 import axios from 'axios';
 
@@ -122,6 +126,38 @@ const CassaPage = () => {
   const isFlaminio = [activeRestaurant?.location, activeRestaurant?.username]
     .some(value => String(value || '').trim().toLowerCase() === 'flaminio');
   const hasKitchenRouting = hasTwoBoilers && isFlaminio;
+  // Chat unica (pilota Flaminio): sigle bevande e paste per instradare l'invio.
+  const [beverageCatalog, setBeverageCatalog] = useState([]);
+  const [pastaDict, setPastaDict] = useState([]);
+  const beverageSiglas = useMemo(() => beverageCatalog.map(item => item.sigla), [beverageCatalog]);
+  const pastaSiglas = useMemo(() => pastaDict.map(item => item.sigla), [pastaDict]);
+  // Calcolatrice conto cliente: si azzera con BLOC MAIUSC.
+  // BLOC MAIUSC con conto pieno: lo mette da parte e azzera. Con conto vuoto:
+  // richiama il conto precedente.
+  const [calcItems, setCalcItems] = useState([]);
+  const [prevCalcItems, setPrevCalcItems] = useState([]);
+  const calcRef = useRef({ current: [], previous: [] });
+  calcRef.current = { current: calcItems, previous: prevCalcItems };
+  const resetCalc = useCallback(() => {
+    const { current, previous } = calcRef.current;
+    if (current.length > 0) {
+      setPrevCalcItems(current);
+      setCalcItems([]);
+    } else if (previous.length > 0) {
+      setCalcItems(previous);
+      setPrevCalcItems([]);
+    }
+  }, []);
+  const [beverageRefreshKey, setBeverageRefreshKey] = useState(0);
+  // Bevande di oggi (dal riquadro): servono al conto per seguire le correzioni.
+  const [beverageEntries, setBeverageEntries] = useState([]);
+  const handleBeverageData = useCallback((data) => setBeverageEntries(data?.entries || []), []);
+  const calcContext = useMemo(() => ({
+    orders, entries: beverageEntries, pastaDict, beverages: beverageCatalog,
+  }), [orders, beverageEntries, pastaDict, beverageCatalog]);
+  const resolvedCalcItems = useMemo(() => resolveCalcItems(calcItems, calcContext), [calcItems, calcContext]);
+  const resolvedPrevCalcItems = useMemo(() => resolveCalcItems(prevCalcItems, calcContext), [prevCalcItems, calcContext]);
+  const [beverageError, setBeverageError] = useState('');
 
   // Tick every second for live timer colors
   useEffect(() => {
@@ -302,14 +338,75 @@ const CassaPage = () => {
     inputRef.current?.focus();
   }, []);
 
+  useEffect(() => {
+    if (!token || !isFlaminio) return;
+    const headers = { Authorization: `Bearer ${token}` };
+    Promise.all([
+      axios.get(`${API}/beverages`, { headers }),
+      axios.get(`${API}/pasta-dictionary`, { headers }),
+    ]).then(([bevRes, pastaRes]) => {
+      setBeverageCatalog(bevRes.data || []);
+      setPastaDict((pastaRes.data?.siglas || []).map(item => ({
+        sigla: String(item.sigla || '').toUpperCase(),
+        price: Number(item.price || 0),
+      })));
+    }).catch(error => {
+      console.error('Error loading beverage/pasta siglas:', error);
+    });
+  }, [token, isFlaminio]);
+
+  // Le bevande non creano ordini: niente numero, niente bollitori o tablet.
+  // Ritorna le righe registrate (per il conto) oppure lancia l'errore del backend.
+  const postBeverages = async (beverages, order = null) => {
+    const res = await axios.post(`${API}/beverages/entries`, {
+      text: beveragesToText(beverages),
+      ...(order?.id ? { order_id: order.id } : {}),
+    }, { headers: { Authorization: `Bearer ${token}` } });
+    setBeverageRefreshKey(key => key + 1);
+    return res.data?.created || [];
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     if (!description.trim()) return;
-    
+    const { orderText, beverages } = isFlaminio
+      ? splitOrderText(description, beverageSiglas, pastaSiglas)
+      : { orderText: description.trim(), beverages: [] };
+    setBeverageError('');
+
+    if (!orderText) {
+      // Solo bevande ("1b 2c 3al"): nessuna comanda, nessun numero.
+      setLoading(true);
+      try {
+        const created = await postBeverages(beverages);
+        setCalcItems(items => [...items, ...created.map(beverageCalcItem)]);
+        setDescription('');
+      } catch (error) {
+        console.error('Error sending beverage:', error);
+        setBeverageError(error?.response?.data?.detail || 'Bevande non inviate. Riprova.');
+      } finally {
+        setLoading(false);
+        setTimeout(() => inputRef.current?.focus(), 100);
+      }
+      return;
+    }
+
     setLoading(true);
     try {
-      const created = await createOrder(description.trim(), parseInt(orderNumber) || getNextOrderNumber());
+      const created = await createOrder(orderText, parseInt(orderNumber) || getNextOrderNumber());
+      if (isFlaminio) setCalcItems(items => [...items, pastaCalcItem(created, orderText)]);
       setDescription('');
+      if (beverages.length > 0) {
+        // Bevande scritte insieme alla pasta: registrate a parte, collegate alla comanda.
+        try {
+          const entries = await postBeverages(beverages, created);
+          setCalcItems(items => [...items, ...entries.map(beverageCalcItem)]);
+        } catch (error) {
+          console.error('Error sending beverages with order:', error);
+          setDescription(beveragesToText(beverages));
+          setBeverageError(`Pasta inviata, bevande NON registrate: ${error?.response?.data?.detail || 'riprova'}`);
+        }
+      }
       setUserEditedNumber(false);
       // Use the actual assigned number from the server response (it may differ
       // from the requested one if the cashier left auto and counter advanced).
@@ -337,6 +434,9 @@ const CassaPage = () => {
   const handleDelete = async (orderId) => {
     try {
       await deleteOrder(orderId);
+      const dropOrder = items => items.filter(item => item.orderId !== orderId);
+      setCalcItems(dropOrder);
+      setPrevCalcItems(dropOrder);
       setTimeout(fetchLogs, 500);
     } catch (error) {
       console.error('Error deleting order:', error);
@@ -407,12 +507,31 @@ const CassaPage = () => {
     try {
       const trimmed = editValue.trim();
       const match = trimmed.match(/^(\d+)\s+(.+)$/);
+      const rawDescription = match ? match[2] : trimmed;
+      const { orderText, beverages } = isFlaminio
+        ? splitOrderText(rawDescription, beverageSiglas, pastaSiglas)
+        : { orderText: rawDescription, beverages: [] };
+      if (!orderText) {
+        window.alert('Una comanda non puo contenere solo bevande: per togliere la pasta cancella la comanda.');
+        return;
+      }
       if (match) {
         const newNumber = parseInt(match[1]);
-        const newDescription = match[2];
-        await updateOrder(orderId, { order_number: newNumber, description: newDescription });
+        await updateOrder(orderId, { order_number: newNumber, description: orderText });
       } else {
-        await updateOrder(orderId, { description: trimmed });
+        await updateOrder(orderId, { description: orderText });
+      }
+      if (beverages.length > 0) {
+        try {
+          const entries = await postBeverages(beverages, { id: orderId });
+          // Se la comanda e nel conto aperto, le bevande aggiunte vanno nello stesso conto.
+          setCalcItems(items => (items.some(item => item.orderId === orderId)
+            ? [...items, ...entries.map(beverageCalcItem)]
+            : items));
+        } catch (error) {
+          console.error('Error sending beverages from edit:', error);
+          setBeverageError(`Comanda modificata, bevande NON registrate: ${error?.response?.data?.detail || 'riprova'}`);
+        }
       }
       setEditingId(null);
       setEditValue('');
@@ -512,7 +631,7 @@ const CassaPage = () => {
         document.body,
       )}
 
-      <Header />
+      <Header center={isFlaminio ? <CassaCalculator items={resolvedCalcItems} previousItems={resolvedPrevCalcItems} onReset={resetCalc} /> : null} />
       
       <main className="max-w-6xl mx-auto p-6">
         {/* Page Header */}
@@ -770,6 +889,24 @@ const CassaPage = () => {
             </button>
           </div>
         </form>
+
+        {beverageError && (
+          <div data-testid="cassa-bevande-error" className="mb-2 rounded bg-red-50 border border-red-200 px-3 py-2 text-sm font-semibold text-red-700">
+            {beverageError}
+          </div>
+        )}
+
+        {/* Bevande inviate dalla chat (pilota Flaminio): registro separato dagli
+            ordini, non tocca numerazione paste, bollitori o tablet della cucina. */}
+        {isFlaminio && (
+          <section
+            data-testid="cassa-bevande"
+            className="mb-4 bg-white p-2 rounded-lg shadow-sm border border-gray-200"
+          >
+            <h2 className="mb-1 text-xs font-bold uppercase text-gray-700">Bevande di oggi</h2>
+            <BevandeChat token={token} refreshKey={beverageRefreshKey} onData={handleBeverageData} />
+          </section>
+        )}
 
         {/* Orders List */}
         <div className="bg-white rounded-lg shadow-sm border border-gray-200 overflow-hidden">

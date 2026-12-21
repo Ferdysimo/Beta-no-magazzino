@@ -5,7 +5,7 @@ import { useAuth } from '../contexts/AuthContext';
 // Build version - changes force CDN cache invalidation
 export const APP_VERSION = '2026060108';
 
-const Header = () => {
+const Header = ({ center = null }) => {
   const { restaurant, logout, canImpersonate, effectiveRestaurant, clearSelectedRestaurant } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
@@ -62,7 +62,13 @@ const Header = () => {
           </span>
         )}
       </div>
-      
+
+      {center && (
+        <div data-testid="header-center" className="flex-1 flex justify-center px-3 min-w-0">
+          {center}
+        </div>
+      )}
+
       <button
         data-testid="header-logout-btn"
         onClick={handleLogout}

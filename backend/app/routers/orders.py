@@ -18,11 +18,34 @@ from app.services.kitchen_routing import (
     route_order_description,
     update_kitchen_routing_config,
 )
+from app.services.beverage_entries import (
+    is_flaminio_restaurant,
+    looks_like_beverage_text,
+    split_order_text,
+)
+from app.services.beverage_prices import _get_beverage_catalog_for
 from app.services.orders import _highest_order_number_today
+from app.services.report import _get_pasta_dict_for
 
 
 logger = logging.getLogger(__name__)
 router = APIRouter()
+
+
+async def _is_flaminio_beverage_text(restaurant_id: str, description: str) -> bool:
+    # Le comande normali ("CARB tavolo 4") escono subito senza query aggiuntive.
+    if not looks_like_beverage_text(description):
+        return False
+    restaurant = await db.restaurants.find_one(
+        {"id": restaurant_id}, {"_id": 0, "username": 1, "location": 1, "role": 1}
+    )
+    if not is_flaminio_restaurant(restaurant):
+        return False
+    catalog = await _get_beverage_catalog_for(restaurant_id)
+    pasta = await _get_pasta_dict_for(restaurant_id)
+    beverage_siglas = [item["sigla"] for item in catalog]
+    _rest, found = split_order_text(description, beverage_siglas, pasta.keys())
+    return bool(found)
 
 
 def _require_kitchen_routing_role(token_data: dict) -> None:
@@ -84,6 +107,15 @@ async def write_kitchen_routing(
 @router.post("/orders", response_model=OrderResponse)
 async def create_order(data: OrderCreate, token_data: dict = Depends(verify_token)):
     restaurant_id = token_data["restaurant_id"]
+
+    # Chat unica della Cassa (pilota Flaminio): una bevanda non deve mai
+    # diventare una comanda, consumare un numero o arrivare ai tablet. Il
+    # frontend la instrada gia su /beverages/entries; qui blocco i client vecchi.
+    if await _is_flaminio_beverage_text(restaurant_id, data.description):
+        raise HTTPException(
+            status_code=400,
+            detail="Nel testo ci sono bevande: ricarica la Cassa per registrarle senza numero ordine",
+        )
 
     routing_config = await get_kitchen_routing_config(restaurant_id)
     if not routing_config:
@@ -278,6 +310,11 @@ async def update_order(
     # the current Flaminio division rules so the trailing marker follows the
     # NEW description instead of leaving the order on its previous bollitore.
     if "description" in update_data:
+        if await _is_flaminio_beverage_text(restaurant_id, update_data["description"]):
+            raise HTTPException(
+                status_code=400,
+                detail="Nel testo ci sono bevande: ricarica la Cassa per registrarle a parte",
+            )
         routing_config = await get_kitchen_routing_config(restaurant_id)
         if not routing_config:
             raise HTTPException(status_code=404, detail="Restaurant not found")

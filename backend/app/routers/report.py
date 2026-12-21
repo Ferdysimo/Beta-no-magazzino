@@ -8,6 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 
 from app.core.catalogs import BEVERAGES_CATALOG
 from app.core.database import db
+from app.services import beverage_entries as beverage_entries_service
 from app.core.deps import _effective_restaurant_id
 from app.core.security import (
     can_impersonate,
@@ -156,6 +157,7 @@ async def get_beverage_daily_counts(
         rid = await _resolve_live_report_target(request, token_data)
         target_date = _today_rome_str()
 
+    await beverage_entries_service.sync_sera_if_flaminio(rid, target_date)
     today_docs = await db.beverage_daily_counts.find(
         {"restaurant_id": rid, "date_rome": target_date}, {"_id": 0}
     ).to_list(50)
@@ -243,7 +245,28 @@ async def get_beverage_daily_counts(
                 "revision": now_iso,
             }
 
-    return {"date": target_date, "counts": counts, "prev_sera": prev_sera, "historical": bool(historical)}
+    # Il carry della mattina puo cambiare il magazzino: riallineo la sera chat.
+    if not historical and await beverage_entries_service.sync_sera_if_flaminio(rid, target_date):
+        for doc in await db.beverage_daily_counts.find(
+            {"restaurant_id": rid, "date_rome": target_date, "sera_from_chat": True}, {"_id": 0}
+        ).to_list(50):
+            row = counts.setdefault(doc["sigla"], {})
+            row.update({key: doc.get(key, "") for key in beverage_entries_service.SERA_FIELDS})
+            row.setdefault("mattina", doc.get("mattina", ""))
+            row.setdefault("inUsc", doc.get("inUsc", ""))
+            row.setdefault("scarti", doc.get("scarti", ""))
+            row["revision"] = doc.get("updated_at", "") or row.get("revision", "")
+    sera_from_chat = await beverage_entries_service.day_has_chat(rid, target_date)
+    for doc in today_docs:
+        if doc.get("sera_from_chat") and doc["sigla"] in counts:
+            counts[doc["sigla"]]["sera_from_chat"] = True
+    return {
+        "date": target_date,
+        "counts": counts,
+        "prev_sera": prev_sera,
+        "historical": bool(historical),
+        "sera_from_chat": sera_from_chat,
+    }
 
 
 @router.put("/beverages/daily")
@@ -291,6 +314,12 @@ async def upsert_beverage_daily(
     for k in ("mattina", "inUsc", "scarti", "sera", "mattina_casse", "mattina_sfuse", "inUsc_casse", "sera_casse", "sera_sfuse"):
         if k in sent_fields:
             set_body[k] = getattr(data, k) or ""
+    # Pilota chat bevande: nelle giornate con invii in chat la sera e calcolata,
+    # non si scrive a mano (verra riallineata subito dopo il salvataggio).
+    chat_day = await beverage_entries_service.day_has_chat(rid, target_date)
+    if chat_day:
+        for k in beverage_entries_service.SERA_FIELDS:
+            set_body.pop(k, None)
     # Sanitize commenti (max 500 char per chiave, scarto chiavi non-valide)
     if "comments" in sent_fields and data.comments is not None:
         clean: Dict[str, str] = {}
@@ -341,6 +370,8 @@ async def upsert_beverage_daily(
         {"$set": set_body},
         upsert=True,
     )
+    if chat_day:
+        await beverage_entries_service.sync_sera_if_flaminio(rid, target_date)
     return {"ok": True, "historical": bool(historical), "revision": now_iso}
 
 

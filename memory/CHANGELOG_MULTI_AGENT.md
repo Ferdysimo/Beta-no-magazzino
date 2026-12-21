@@ -178,6 +178,24 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 ## 📋 LOG MODIFICHE / CHANGE LOG
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
+### [2026-12-09 17:10 CET] - Claude Code (Claude Opus 5.5 / Anthropic)
+**Tipo**: feature | Cassa Flaminio | Report | bevande | test
+**File toccati**:
+- `/app/backend/app/{bootstrap.py,routers/orders.py,routers/report.py,schemas/__init__.py,schemas/beverages.py}`
+- `/app/backend/app/routers/beverage_entries.py` (nuovo)
+- `/app/backend/app/services/beverage_entries.py` (nuovo)
+- `/app/backend/tests/test_beverage_entries.py` (nuovo)
+- `/app/backend/tests/{test_phase1_foundations_contract,test_phase3_module_contract}.py`
+- `/app/frontend/src/components/BevandeChat.{js,test.js}` (nuovi)
+- `/app/frontend/src/pages/{CassaPage,ReportBetaPage}.js`, `CassaPageBevande.test.js` (nuovo)
+- `/app/frontend/src/utils/{beverageEntry,cassaCalculator}.{js,test.js}`, `utils/pastaMatch.js` (nuovi)
+- `/app/frontend/src/components/{CassaCalculator,Header}.js`
+- `/app/memory/{PRD,CHANGELOG_MULTI_AGENT}.md`
+**Descrizione**: Pilota della chat bevande richiesto dal titolare, solo per Flaminio: la chat della Cassa resta una sola per paste e bevande; un invio composto solo da quantita e sigla bevanda (`1 C`, `3 AL`, `-C` per lo storno) viene registrato come bevanda, senza numero ordine; la quantita e obbligatoria, quindi `C` da sola resta una comanda (richiesta del titolare). Messaggi misti: `CARB 1C` manda in cucina solo `CARB` e registra la bevanda collegata alla comanda (`order_id`/`order_number`); `1b 2c 3al` registra piu bevande in un invio tutto-o-niente (`create_entries`, `batch_id`); anche la modifica di una comanda separa le bevande. Il conto della Cassa punta a comande e righe bevande e si ricalcola dopo modifiche e cancellazioni. A parita di sigla prevale la pasta; `POST/PUT /api/orders` rifiuta con 400 una bevanda a Flaminio, cosi non arriva mai a bollitori o Tablet Generale. Nel Report un riquadro `Bevande` separato sotto `Paste`, nello stesso stile (testo auto-compilato, Tot bevande, Tot €). Nelle giornate con chat il backend calcola e salva il Magazzino Sera (mattina + carico - scarti - vendite chat, `sera_from_chat`) e ignora la sera manuale, cosi Vendite Bevande, Cash sera, storico, Analisi ed Excel coincidono con la chat; nel Report la sera e in sola lettura. Nuova calcolatrice conto cliente al centro della barra gialla della Cassa Flaminio (paste + bevande, BLOC MAIUSC azzera; a conto vuoto richiama il precedente). `findPasta` spostato in `utils/pastaMatch.js` e riusato da Report e Cassa. Ogni invio e una riga di `beverage_sale_entries`, separata da ordini, numerazione paste, bollitori e tablet; le vendite si ricalcolano sempre dalle righe valide, quindi un errore si corregge modificando/cancellando la riga o con uno storno anche dopo altri clienti. Nessuna operazione puo portare una sigla sotto zero; modifiche e cancellazioni restano nel documento con autore e valori prima/dopo. Il Report mostra i totali della chat e la differenza con il conteggio per le sigle con `sera` compilata. Il conteggio resta la fonte di vendite, fatturato e Analisi: la chat non scrive `beverage_daily_counts` ne `beverage_inventory`. Aggiornato nel PRD il paragrafo sulla vecchia colonna `+`/`-`, rimossa il 2 settembre ma ancora descritta come attiva.
+**Accesso**: anonimo no; locale solo Flaminio, scrittura solo oggi; magazzino no; Federico/Admin/Simone lettura e correzione anche su giornate chiuse.
+**Testato**: si (`pytest backend/tests`: 345 passed, 36 skipped; nuovi test di parser, totali, matrice ruoli, date e rollback anti-negativo; `yarn test`: 129 passed; build React di produzione riuscita con soli warning Hook preesistenti; igiene repository, compileall e flake8 F821; prova manuale in locale: calcolatrice CARB + 2 C = 12 € e azzeramento con BLOC MAIUSC reale, Vendite Bevande e Magazzino Sera del Report uguali a quelli salvati dal server, bevanda dalla chat unica senza consumare numero, `POST /orders` con `2 C` rifiutato 400, invio, storno rifiutato oltre lo zero, modifica riga, cancellazione bloccata se lascerebbe uno storno scoperto, numerazione ordini invariata).
+**Note per il prossimo agente**: aggiornati hash e conteggi OpenAPI dei test di contratto (100 path, 41 schemi; hash aggiornato di nuovo per il campo `order_id` di `BeverageEntryCreate`). Il vecchio hash era gia disallineato dal 2 dicembre (`cc45288`) e faceva fallire la CI su `main`; il nuovo hash differisce dallo stato precedente solo per le due rotte `/api/beverages/entries`. Il controllo anti-negativo e ottimistico (scrittura poi verifica e rollback): con due casse simultanee e corretto ma non transazionale. Passare a `sera` calcolata dalla chat richiede una decisione del titolare dopo il pilota.
+
 ### [2026-12-09 15:45 CET] - Claude Code (Claude Opus 5.5 / Anthropic)
 **Tipo**: bugfix | audit cassa | UI
 **File toccati**:

@@ -15,6 +15,7 @@ from app.core.rate_limit import limiter
 from app.core.state import RESTAURANT_LOCATION_CACHE
 from app.routers.analysis import router as analysis_router
 from app.routers.beverages import router as beverages_router
+from app.routers.beverage_entries import router as beverage_entries_router
 from app.routers.documents import router as documents_router
 from app.routers.invoices import router as invoices_router
 from app.routers.laboratory import router as laboratory_router
@@ -128,6 +129,9 @@ async def initialize_application():
         unique=True,
         name="uniq_beverage_price_dictionary_restaurant",
     )
+    # Chat bevande della Cassa (pilota Flaminio)
+    from app.services.beverage_entries import ensure_indexes as _ensure_beverage_entry_indexes
+    await _ensure_beverage_entry_indexes()
     # Audit log (Report Cassa + Bevande)
     await db.cash_audit_log.create_index([("last_at", -1)])
     await db.cash_audit_log.create_index([("restaurant_id", 1), ("date_rome", -1), ("last_at", -1)])
@@ -242,6 +246,7 @@ api_router.include_router(system_router)
 api_router.include_router(invoices_router)
 api_router.include_router(warehouse_router)
 api_router.include_router(beverages_router)
+api_router.include_router(beverage_entries_router)
 api_router.include_router(documents_router)
 api_router.include_router(upload_attempts_router)
 api_router.include_router(laboratory_router)

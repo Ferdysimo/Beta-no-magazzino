@@ -32,3 +32,15 @@ class BeverageDailyUpsert(BaseModel):
     restaurant_id: Optional[str] = None
     target_restaurant_id: Optional[str] = None
     revision: Optional[str] = None
+
+
+class BeverageEntryCreate(BaseModel):
+    text: str
+    date: Optional[str] = None
+    restaurant_id: Optional[str] = None
+    # Comanda pasta inviata nello stesso messaggio della Cassa (facoltativa).
+    order_id: Optional[str] = None
+
+
+class BeverageEntryUpdate(BaseModel):
+    text: str
