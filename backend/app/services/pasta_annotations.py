@@ -29,6 +29,7 @@ def extract_pasta_annotation(
     dict_map: Dict[str, float],
     *,
     target_aliases: Optional[Dict[str, str]] = None,
+    phrase_meanings: Optional[Dict[str, dict]] = None,
 ) -> Optional[dict]:
     """Use the operational pasta recognizer, then apply shared semantics."""
     raw_description = str(description or "").strip()
@@ -39,6 +40,7 @@ def extract_pasta_annotation(
         raw_description,
         recognized_sigla,
         target_aliases=target_aliases,
+        phrase_meanings=phrase_meanings,
     )
 
 
@@ -114,6 +116,7 @@ def build_pasta_annotation_stats(
     fallback_dictionaries: Dict[str, Dict[str, float]],
     locations_by_id: Dict[str, str],
     target_aliases: Optional[Dict[str, str]] = None,
+    phrase_meanings: Optional[Dict[str, dict]] = None,
     max_examples: int = 5,
     max_raw_variants: Optional[int] = 5,
 ) -> dict:
@@ -150,6 +153,7 @@ def build_pasta_annotation_stats(
             doc.get("description") or "",
             dict_map,
             target_aliases=target_aliases,
+            phrase_meanings=phrase_meanings,
         )
         if extracted is None:
             unrecognized_orders += 1

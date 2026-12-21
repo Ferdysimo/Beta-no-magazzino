@@ -5,8 +5,8 @@ from collections import Counter
 from datetime import datetime, timezone
 from typing import Iterable, Optional
 
-ANNOTATION_PARSER_VERSION = 3
-ANNOTATION_RULESET_VERSION = 2
+ANNOTATION_PARSER_VERSION = 4
+ANNOTATION_RULESET_VERSION = 3
 PAGER_GROUPING_RULE_VERSION = 1
 PAGER_GROUP_MAX_GAP_SECONDS = 90
 PAGER_GROUP_MAX_ORDER_GAP = 8
@@ -51,7 +51,7 @@ _NON_PAGER_NUMBER_CONTEXT = {"TAV", "TAVOLO"}
 _STATIC_SIGNAL_RULES = (
     {
         "rule_id": "service.take_away",
-        "aliases": (("TAKE", "AWAY"), ("AS", "PORTO"), ("ASPORTO",), ("TA",)),
+        "aliases": (("TAKE", "AWAY"), ("AS", "PORTO"), ("ASPORTO",), ("TA",), ("T", "A")),
         "dimension": "service_mode",
         "code": "take_away",
         "label": "Take away",
@@ -91,12 +91,95 @@ _STATIC_SIGNAL_RULES = (
     },
     {
         "rule_id": "format.rig",
-        "aliases": (("RIG",),),
+        "aliases": (("RIG",), ("RIGAT",), ("RIGATONI",)),
         "dimension": "pasta_format",
         "code": "rig",
-        "label": "RIG",
+        "label": "Rigatoni",
         "certainty": "observed_code",
     },
+)
+
+
+def _vocabulary_rule(rule_id, dimension, code, label, certainty, words) -> dict:
+    return {
+        "rule_id": rule_id,
+        "aliases": tuple((word,) for word in words.split()),
+        "dimension": dimension,
+        "code": code,
+        "label": label,
+        "certainty": certainty,
+    }
+
+
+# Never applied right after NO/SENZA/POCO/PIU: there the word is the target.
+_VOCABULARY_RULES = (
+    _vocabulary_rule(
+        "delivery.deliveroo", "delivery_platform", "deliveroo", "Deliveroo",
+        "confirmed", "DEL DELIVEROO",
+    ),
+    _vocabulary_rule(
+        "delivery.glovo", "delivery_platform", "glovo", "Glovo",
+        "confirmed", "GLO GLV GLOV GLOVO",
+    ),
+    _vocabulary_rule(
+        "delivery.just_eat", "delivery_platform", "just_eat", "Just Eat",
+        "confirmed", "JUST JUSTEAT",
+    ),
+    _vocabulary_rule(
+        "format.spaghetti", "pasta_format", "spaghetti", "Spaghetti",
+        "observed_code", "SPAG SPAGH SPAGHETTI",
+    ),
+    _vocabulary_rule(
+        "format.pappardelle", "pasta_format", "pappardelle", "Pappardelle",
+        "observed_code", "PAP PAPP PAPPA PAPPARDELLE",
+    ),
+    _vocabulary_rule(
+        "format.fusilli", "pasta_format", "fusilli", "Fusilli",
+        "observed_code", "FUS FUSI FUSIL FUSILLI",
+    ),
+    _vocabulary_rule(
+        "format.strozzapreti", "pasta_format", "strozzapreti", "Strozzapreti",
+        "observed_code", "STRO STROZ STROZZ STROZZA STROZZAPRETI",
+    ),
+    _vocabulary_rule(
+        "format.troccoli", "pasta_format", "troccoli", "Troccoli",
+        "observed_code", "TROC TROCC TROCCOLI TROCCOLO",
+    ),
+    _vocabulary_rule(
+        "format.penne", "pasta_format", "penne", "Penne",
+        "observed_code", "PENNA PENNE",
+    ),
+)
+# Applied after the requests, so that NO PARM never counts as an addition.
+_EXTRA_RULES = (
+    _vocabulary_rule(
+        "extra.parmigiano", "extra", "parmigiano", "Parmigiano",
+        "confirmed", "PARM PARMIGIANO",
+    ),
+    _vocabulary_rule(
+        "extra.pecorino", "extra", "pecorino", "Pecorino",
+        "observed_code", "PEC PECORINO",
+    ),
+)
+_COMPOUND_WORDS = {"BICPARM": ("BIC", "PARM"), "BICPEC": ("BIC", "PEC")}
+_ARTICLES = {"IL", "LO", "LA", "L", "I", "GLI", "LE"}
+_LIST_WORDS = {"E", "NE"}
+MAX_TAUGHT_PHRASE_WORDS = 6
+
+# Families accepted for meanings created by Simone from the Laboratory page.
+ANNOTATION_MEANING_DIMENSIONS = (
+    "service_mode",
+    "delivery_platform",
+    "pasta_format",
+    "extra",
+    "serving_container",
+    "kitchen_coordination",
+    "dining_area",
+    "packaging",
+    "preparation_request",
+    "cooking_request",
+    "safety_note",
+    "other",
 )
 
 _ACTION_WORDS = {
@@ -106,6 +189,7 @@ _ACTION_WORDS = {
     "ALLERGICO",
     "ALLERGIE",
     "BEN",
+    "MENO",
     "NO",
     "PIU",
     "POCO",
@@ -119,6 +203,7 @@ _ALLERGY_WORDS = {
     "ALLERGICO",
     "ALLERGIE",
 }
+_TARGET_ACTION_WORDS = {"NO", "SENZA", "MENO", "POCO", "POCHISSIMO", "PIU"}
 _WELL_DONE_WORDS = {"COTTA", "COTTO", "COTTE", "COTTI"}
 
 _TARGET_ALIAS_RULES = (
@@ -185,6 +270,9 @@ _TARGET_ALIAS_INDEX = {
     for rule in _TARGET_ALIAS_RULES
     for alias in rule["aliases"]
 }
+
+
+_FIXED_RULES = _STATIC_SIGNAL_RULES + _VOCABULARY_RULES + _EXTRA_RULES
 
 
 def _ascii_upper(value: str) -> str:
@@ -434,18 +522,27 @@ def _target_tokens(
     return indexes
 
 
-def _semantic_signals(
-    annotation_text: str,
-    target_aliases: Optional[dict[str, str]] = None,
-) -> tuple[list[dict], list[str], list[str]]:
-    tokens = _WORD.findall(_ascii_upper(annotation_text))
-    consumed = [False] * len(tokens)
-    signals = []
+def _is_request_target(tokens: list[str], index: int) -> bool:
+    previous = index - 1
+    while previous >= 0 and tokens[previous] in _ARTICLES:
+        previous -= 1
+    return previous >= 0 and tokens[previous] in _ACTION_WORDS
 
-    for rule in _STATIC_SIGNAL_RULES:
+
+def _match_rules(
+    rules: Iterable[dict],
+    tokens: list[str],
+    consumed: list[bool],
+    *,
+    skip_request_targets: bool,
+) -> list[dict]:
+    signals = []
+    for rule in rules:
         aliases = sorted(rule["aliases"], key=len, reverse=True)
         for index in range(len(tokens)):
             if consumed[index]:
+                continue
+            if skip_request_targets and _is_request_target(tokens, index):
                 continue
             for alias in aliases:
                 end = index + len(alias)
@@ -465,16 +562,95 @@ def _semantic_signals(
                 )
                 consumed[index:end] = [True] * len(alias)
                 break
+    return signals
+
+
+def _annotation_tokens(value: str) -> list[str]:
+    return [
+        part
+        for word in _WORD.findall(_ascii_upper(value))
+        for part in _COMPOUND_WORDS.get(word, (word,))
+    ]
+
+
+def annotation_phrase_key(value: str) -> str:
+    """Key used to store and look up a taught word or expression."""
+    return " ".join(_annotation_tokens(value))
+
+
+def _match_taught_phrases(
+    phrase_meanings: dict[str, dict],
+    tokens: list[str],
+    consumed: list[bool],
+) -> list[dict]:
+    """Longest taught expression first; cost does not grow with the vocabulary."""
+    signals = []
+    for index in range(len(tokens)):
+        if consumed[index] or _is_request_target(tokens, index):
+            continue
+        longest = min(MAX_TAUGHT_PHRASE_WORDS, len(tokens) - index)
+        for size in range(longest, 0, -1):
+            phrase = " ".join(tokens[index : index + size])
+            meaning = phrase_meanings.get(phrase)
+            if meaning is None:
+                continue
+            signals.append(
+                _signal(
+                    dimension=meaning["dimension"],
+                    code=meaning["code"],
+                    label=meaning["label"],
+                    certainty="taught",
+                    rule_id=f"taught.{_slug(phrase)}",
+                    source=phrase,
+                )
+            )
+            consumed[index : index + size] = [True] * size
+            break
+    return signals
+
+
+def _semantic_signals(
+    annotation_text: str,
+    target_aliases: Optional[dict[str, str]] = None,
+    phrase_meanings: Optional[dict[str, dict]] = None,
+) -> tuple[list[dict], list[str], list[str]]:
+    tokens = _annotation_tokens(annotation_text)
+    consumed = [False] * len(tokens)
+    signals = _match_taught_phrases(phrase_meanings or {}, tokens, consumed)
+    signals += _match_rules(
+        _STATIC_SIGNAL_RULES,
+        tokens,
+        consumed,
+        skip_request_targets=False,
+    )
+    signals += _match_rules(
+        _VOCABULARY_RULES,
+        tokens,
+        consumed,
+        skip_request_targets=True,
+    )
 
     for index, token in enumerate(tokens):
         if consumed[index]:
             continue
+        target_start = index + 1
+        if token in _TARGET_ACTION_WORDS:
+            while (
+                target_start + 1 < len(tokens)
+                and tokens[target_start] in _ARTICLES
+                and not consumed[target_start]
+                and not consumed[target_start + 1]
+            ):
+                target_start += 1
         target_indexes = _target_tokens(
             tokens,
             consumed,
-            index + 1,
+            target_start,
             maximum=3 if token in _ALLERGY_WORDS else 1,
         )
+        if target_indexes:
+            for item in range(index + 1, target_start):
+                consumed[item] = True
         target = " ".join(tokens[item] for item in target_indexes)
 
         if token in _ALLERGY_WORDS:
@@ -530,9 +706,37 @@ def _semantic_signals(
                 signal["target_source"] = target
                 signal["target_rule_id"] = target_rule_id
             signals.append(signal)
+            # "NO PEPE E FORMAGGIO": the list continues only on known targets.
+            following = target_indexes[-1] + 1
+            while (
+                following + 1 < len(tokens)
+                and tokens[following] in _LIST_WORDS
+                and not consumed[following]
+                and not consumed[following + 1]
+            ):
+                listed = tokens[following + 1]
+                listed_canonical, listed_rule_id = canonicalize_annotation_target(
+                    listed,
+                    target_aliases,
+                )
+                if listed_rule_id is None:
+                    break
+                consumed[following] = consumed[following + 1] = True
+                signals.append(
+                    _signal(
+                        dimension="preparation_request",
+                        code=f"without:{_slug(listed_canonical)}",
+                        label=f"Senza {listed_canonical}",
+                        certainty="literal",
+                        rule_id="request.without",
+                        source=f"{token} {listed}",
+                        target=listed_canonical,
+                    )
+                )
+                following += 2
             continue
 
-        if token in {"POCO", "POCHISSIMO"} and target:
+        if token in {"MENO", "POCO", "POCHISSIMO"} and target:
             consumed[index] = True
             for item in target_indexes:
                 consumed[item] = True
@@ -597,6 +801,13 @@ def _semantic_signals(
                 )
             )
 
+    signals += _match_rules(
+        _EXTRA_RULES,
+        tokens,
+        consumed,
+        skip_request_targets=False,
+    )
+
     unique = {}
     for item in signals:
         key = semantic_signal_key(item)
@@ -628,6 +839,7 @@ def parse_recognized_pasta_annotation(
     pasta_sigla: str,
     *,
     target_aliases: Optional[dict[str, str]] = None,
+    phrase_meanings: Optional[dict[str, dict]] = None,
 ) -> Optional[dict]:
     source = _description_tail(description, pasta_sigla)
     if source is None:
@@ -638,6 +850,7 @@ def parse_recognized_pasta_annotation(
     signals, unknown_fragments, unknown_tokens = _semantic_signals(
         annotation_normalized,
         target_aliases,
+        phrase_meanings,
     )
     if not annotation_normalized:
         semantic_status = "no_text"
@@ -668,6 +881,7 @@ def extract_pasta_annotation(
     pasta_codes: Iterable[str],
     *,
     target_aliases: Optional[dict[str, str]] = None,
+    phrase_meanings: Optional[dict[str, dict]] = None,
 ) -> Optional[dict]:
     recognized = recognize_pasta_sigla(description, pasta_codes)
     if recognized is None:
@@ -676,6 +890,7 @@ def extract_pasta_annotation(
         description,
         recognized,
         target_aliases=target_aliases,
+        phrase_meanings=phrase_meanings,
     )
 
 
@@ -701,7 +916,7 @@ def annotation_rule_manifest() -> dict:
                 "label": rule["label"],
                 "certainty": rule["certainty"],
             }
-            for rule in _STATIC_SIGNAL_RULES
+            for rule in _FIXED_RULES
         ],
         "dynamic_rules": [
             "allergy_declared",
@@ -721,6 +936,35 @@ def annotation_rule_manifest() -> dict:
         "unknown_tokens_preserved": True,
         "source_text_preserved": True,
     }
+
+
+def annotation_meaning_catalog() -> list[dict]:
+    """Meanings Simone can pick when teaching a word."""
+    entries = [
+        {key: rule[key] for key in ("dimension", "code", "label")}
+        for rule in _FIXED_RULES
+    ]
+    entries.append(
+        {
+            "dimension": "cooking_request",
+            "code": "well_done",
+            "label": "Ben cotta",
+        }
+    )
+    return entries
+
+
+def resolve_annotation_phrase(value: str) -> Optional[dict]:
+    """Return the meaning when fixed rules already explain the whole text."""
+    signals, unknown, _ = _semantic_signals(value)
+    if len(signals) != 1 or unknown:
+        return None
+    return {key: signals[0][key] for key in ("dimension", "code", "label")}
+
+
+def annotation_phrase_is_known(value: str) -> bool:
+    signals, unknown, _ = _semantic_signals(value)
+    return bool(signals) and not unknown
 
 
 def _coerce_datetime(value) -> Optional[datetime]:

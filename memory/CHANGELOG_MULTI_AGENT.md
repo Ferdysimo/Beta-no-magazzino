@@ -178,6 +178,18 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 ## 📋 LOG MODIFICHE / CHANGE LOG
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
+### [2026-12-21 22:58 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
+**Tipo**: feature | laboratorio | annotazioni paste
+**File toccati**:
+- `backend/annotation_semantics.py`, `backend/app/{bootstrap,routers/laboratory}.py`, `backend/app/schemas/{__init__,laboratory}.py`
+- `backend/app/services/{pasta_annotations,pasta_annotation_meanings}.py`
+- `backend/tests/test_{annotation_semantics,pasta_annotation_meanings,phase1_foundations_contract,phase3_module_contract}.py`
+- `frontend/src/pages/PastaAnnotationsLabPage.js`, `frontend/src/components/laboratory/PastaAnnotationTeachPanel{,.test}.js`, `frontend/public/version.json`
+- `memory/{PRD,CHANGELOG_MULTI_AGENT,annotazioni studio claude}.md`
+**Descrizione**: Primo dei due passi per trasformare Annotazioni paste in una pagina di statistiche. Le sigle con lo stesso significato non venivano riunite e le parole sconosciute non si potevano spiegare al sistema. Aggiunto un vocabolario di partenza (consegne, formati, aggiunte), letti articoli, elenchi con "E", `MENO`, `T.A.` e sigle attaccate come `BICPARM`. In "Da interpretare" Simone puo insegnare una sigla e annullarla. Nuove route `POST /lab/pasta-annotations/meanings` e `DELETE /lab/pasta-annotations/meanings/{meaning_id}`, solo Simone (403 per tutti gli altri). Riconoscimento di Report e Analisi, ordini e vecchi alias invariati. Parser v4, regole v3.
+**Testato**: backend 353 superati e 36 saltati (integrazione isolata e test che richiedono un server attivo, non eseguiti); frontend 112 su 114, i 2 falliti sono `MediaLocaliPage`, gia presenti prima e legati al Node locale 20.16. Build React completata. Prova nel browser su Mongo temporaneo con 3.000 ordini finti: insegna, ricalcola, annulla. Sulle frasi reali ricorrenti le note capite passano dall'83,7% al 93,7%. Non provata su telefono ne sulla VPS.
+**Note per il prossimo agente**: i tre test di contratto rossi dal 2 dicembre dipendevano da `/transport-checks/restaurants`, aggiunta senza aggiornarli: valori riallineati insieme alle due route nuove. La Memoria operativa usa il nuovo parser ma non raccoglie ancora le parole insegnate. `BIC`, `TEL` e `T` restano volutamente sconosciute. Il passo 2 e descritto in `annotazioni studio claude.md`, paragrafo 6.0. Deploy: `git pull`, build frontend e riavvio backend; nessun pip install, migrazione o variabile nuova (indice creato all'avvio).
+
 ### [2026-12-21 22:32 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
 **Tipo**: docs | studio progetto | annotazioni paste
 **File toccati**:

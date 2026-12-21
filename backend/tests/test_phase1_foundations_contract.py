@@ -28,7 +28,7 @@ from app.schemas import OrderCreate
 from app.routers import websocket as websocket_router
 
 
-EXPECTED_OPENAPI_SHA256 = "22cd787249c91a72ef445be487f5f7ac19f5c47587dd06cffbd91b85ed52596f"
+EXPECTED_OPENAPI_SHA256 = "09ef3f8474c33862671af20e3097c37232426186afd05091e5f78778e8c3aff3"
 
 
 def _request(headers=None) -> Request:
@@ -66,8 +66,8 @@ def test_openapi_contract_is_unchanged():
     ).encode()
 
     assert hashlib.sha256(encoded).hexdigest() == EXPECTED_OPENAPI_SHA256
-    assert len(spec["paths"]) == 98
-    assert len(spec.get("components", {}).get("schemas", {})) == 39
+    assert len(spec["paths"]) == 101
+    assert len(spec.get("components", {}).get("schemas", {})) == 40
 
 
 def test_server_keeps_legacy_reexports_and_one_canonical_order_schema():

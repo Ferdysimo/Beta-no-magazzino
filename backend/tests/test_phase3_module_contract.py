@@ -33,14 +33,14 @@ from app.routers import (
 )
 
 
-EXPECTED_OPENAPI_SHA256 = "22cd787249c91a72ef445be487f5f7ac19f5c47587dd06cffbd91b85ed52596f"
+EXPECTED_OPENAPI_SHA256 = "09ef3f8474c33862671af20e3097c37232426186afd05091e5f78778e8c3aff3"
 
 
 def test_phase3_keeps_exact_openapi_contract_and_unique_routes():
     schema = server.app.openapi()
     payload = json.dumps(schema, sort_keys=True, separators=(",", ":")).encode()
     assert hashlib.sha256(payload).hexdigest() == EXPECTED_OPENAPI_SHA256
-    assert len(schema["paths"]) == 98
+    assert len(schema["paths"]) == 101
 
     route_pairs = [
         (method, route.path)
@@ -54,7 +54,7 @@ def test_phase3_keeps_exact_openapi_contract_and_unique_routes():
 def test_phase3_router_ownership_counts_are_stable():
     assert len(system.router.routes) == 13
     assert len(invoices.router.routes) == 9
-    assert len(warehouse.router.routes) == 31
+    assert len(warehouse.router.routes) == 32
     assert len(beverages.router.routes) == 8
     assert len(documents.router.routes) == 16
     assert len(upload_attempts.router.routes) == 2

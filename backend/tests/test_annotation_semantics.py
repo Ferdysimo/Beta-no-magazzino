@@ -159,7 +159,7 @@ def test_quantity_and_pager_numbers_keep_different_roles():
         (12, "pager"),
     ]
     assert parsed["annotation_normalized"] == "COCA DEL"
-    assert parsed["unknown_fragments"] == ["COCA DEL"]
+    assert parsed["unknown_fragments"] == ["COCA"]
 
 
 def test_ambiguous_non_terminal_number_is_not_used_for_grouping():
@@ -180,11 +180,11 @@ def test_table_and_trailing_quantity_numbers_are_not_promoted_to_pagers():
     assert quantity["numbers"][0]["role"] == "quantity"
 
 
-def test_request_target_does_not_swallow_following_unknown_codes():
-    parsed = extract_pasta_annotation("CARB NO PEPE DEL 12", PASTA_CODES)
+def test_request_target_does_not_swallow_following_codes():
+    parsed = extract_pasta_annotation("CARB NO PEPE DEL XYZ 12", PASTA_CODES)
 
-    assert parsed["signals"][0]["code"] == "without:pepe"
-    assert parsed["unknown_fragments"] == ["DEL"]
+    assert _codes(parsed) == {"without:pepe", "deliveroo"}
+    assert parsed["unknown_fragments"] == ["XYZ"]
 
 
 def test_probable_groups_require_same_scope_pager_time_and_nearby_orders():
@@ -253,3 +253,71 @@ def test_isolated_recognizer_keeps_the_operational_strictness():
     assert recognize_pasta_sigla("CARB XL C 12", PASTA_CODES) is None
     assert recognize_pasta_sigla("CARBB C 12", PASTA_CODES) is None
     assert recognize_pasta_sigla("NOTE CARB C 12", PASTA_CODES) is None
+
+
+def _codes(parsed):
+    return {item["code"] for item in parsed["signals"]}
+
+
+def _codes_of(note, **options):
+    parsed = extract_pasta_annotation(f"CARB {note}", PASTA_CODES, **options)
+    assert parsed["unknown_fragments"] == []
+    return _codes(parsed)
+
+
+@pytest.mark.parametrize(
+    ("notes", "code"),
+    [
+        (("GLO", "GLV", "GLOV", "GLOVO"), "glovo"),
+        (("DEL",), "deliveroo"),
+        (("JUST",), "just_eat"),
+        (("SPAG", "SPAGH"), "spaghetti"),
+        (("PAP", "PAPP", "PAPPA"), "pappardelle"),
+        (("TROC", "TROCC", "TROCCOLI"), "troccoli"),
+        (("TA", "T.A.", "ASPORTO"), "take_away"),
+        (("PARM", "+ PARM"), "parmigiano"),
+    ],
+)
+def test_vocabulary_unites_different_siglas_with_the_same_meaning(notes, code):
+    for note in notes:
+        assert _codes_of(f"{note} 12") == {code}
+
+
+def test_removed_ingredient_is_never_counted_as_an_addition():
+    assert _codes_of("NO PARM") == {"without:parmigiano"}
+    assert _codes_of("SENZA IL PARM GLV") == {"without:parmigiano", "glovo"}
+    assert _codes_of("NO PEPE E PEC") == {"without:pepe", "without:pecorino"}
+    assert _codes_of("MENO PEPE") == {"less:pepe"}
+    assert _codes_of("ALLERGIA PARM") == {"allergy_declared:parmigiano"}
+
+
+def test_list_after_no_stops_at_words_that_are_not_ingredients():
+    parsed = extract_pasta_annotation("CARB NO PEPE E XYZ", PASTA_CODES)
+
+    assert _codes(parsed) == {"without:pepe"}
+    assert parsed["unknown_fragments"] == ["E XYZ"]
+
+
+def test_unconfirmed_bic_stays_unknown_even_when_glued():
+    parsed = extract_pasta_annotation("CARB BICPARM 4", PASTA_CODES)
+
+    assert _codes(parsed) == {"parmigiano"}
+    assert parsed["unknown_fragments"] == ["BIC"]
+    assert parsed["annotation_source_raw"] == "BICPARM 4"
+
+
+def test_taught_phrase_is_applied_and_longest_expression_wins():
+    meanings = {
+        "BIC": {"dimension": "extra", "code": "custom_bic", "label": "Bic"},
+        "BIC PARM": {"dimension": "extra", "code": "custom_bp", "label": "Bic parm"},
+    }
+
+    assert _codes_of("BICPARM TA", phrase_meanings=meanings) == {
+        "custom_bp",
+        "take_away",
+    }
+    assert _codes_of("BIC DEL", phrase_meanings=meanings) == {
+        "custom_bic",
+        "deliveroo",
+    }
+    assert _codes_of("NO BIC", phrase_meanings=meanings) == {"without:bic"}

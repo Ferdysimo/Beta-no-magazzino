@@ -190,6 +190,11 @@ async def initialize_application():
         await db.lab_pasta_annotation_dismissals.create_index(
             [("updated_at", -1)]
         )
+        await db.lab_pasta_annotation_meanings.create_index(
+            [("phrase_normalized", 1)],
+            unique=True,
+            name="uniq_lab_pasta_annotation_meaning",
+        )
     except Exception as e:
         logger.warning(f"Could not create laboratory scanner indexes: {e}")
     logger.info("MongoDB indexes created")

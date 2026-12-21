@@ -643,18 +643,30 @@ esplicitamente approvata e testata.
 
 L'Osservatorio annotazioni paste legge ordini validi attivi e archiviati e usa
 lo stesso riconoscitore rigido di Report e Analisi. Righe manuali, errate o `XL`
-restano escluse come nel comportamento operativo. Il parser semantico v3 separa:
+restano escluse come nel comportamento operativo. Il parser semantico v4 separa:
 
 - testo sorgente, sempre conservato;
 - testo utile senza numeri;
 - pager, quantita e numeri contestuali;
 - segnali confermati (`TA`, `C`, `S`, `F`, `CHIUSA` e il codice formato `RIG`);
+- vocabolario di partenza, dove sigle diverse hanno lo stesso significato:
+  Deliveroo (`DEL`), Glovo (`GLO`, `GLV`, `GLOV`, `GLOVO`), Just Eat (`JUST`),
+  formati (`SPAG`, `PAP`, `FUS`, `STROZ`, `TROC`, `PENNA` e varianti) e aggiunte
+  (`PARM`, `PEC`). Deliveroo, Glovo, Just Eat e parmigiano sono confermati dal
+  titolare; formati e pecorino sono dedotti e marcati `observed_code`. Un
+  ingrediente dopo `NO`, `SENZA`, `POCO` o `PIU` non e mai contato come aggiunta;
 - richieste letterali come `NO PEPE`, `SENZA GUANCIALE` e `BEN COTTA`;
 - bersagli equivalenti confermati tramite allowlist versionata: per esempio
   `NO GUANC`, `NO GUANCIALE` e `SENZA GUANCIALE` alimentano lo stesso concetto
   `Senza guanciale`, mantenendo visibili forme sorgente e conteggi;
 - frammenti ancora da interpretare, ai quali non viene assegnato un significato
   inventato. `T`, finche non viene chiarito, resta esplicitamente sconosciuto.
+
+In `Da interpretare` Simone puo insegnare qualunque parola o espressione fino a
+sei parole, collegandola a un significato esistente o creandone uno nuovo in una
+famiglia. L'insegnamento vale anche per il passato, si puo annullare e non puo
+sostituire una regola fissa. Per non ripetere l'analisi a ogni parola, i numeri
+si ricalcolano quando Simone preme Aggiorna.
 
 La pagina separa Da confermare, Segnali, Da interpretare, Frasi complete e
 Probabili comande. I Segnali espongono le varianti effettivamente scritte sotto
@@ -678,11 +690,12 @@ al massimo 8. La ricostruzione e dichiarata non autoritativa.
 
 Lo storico operativo resta in sola lettura: il Laboratorio non salva o modifica
 ordini. Le sole scritture avvengono nelle collection isolate
-`lab_pasta_annotation_aliases` e `lab_pasta_annotation_dismissals`, con versione,
-autore e data. Le route GET, POST e DELETE restano riservate esclusivamente a
+`lab_pasta_annotation_aliases`, `lab_pasta_annotation_dismissals` e
+`lab_pasta_annotation_meanings`, con autore e data. Le route GET, POST e DELETE restano riservate esclusivamente a
 Simone. Quando la Memoria operativa viene attivata, alias confermati e parser
 condiviso vengono raccolti come configurazioni versionate; fatti e snapshot
-mantengono il raw necessario a ricalcolare regole future.
+mantengono il raw necessario a ricalcolare regole future. Le parole insegnate in
+`lab_pasta_annotation_meanings` non sono ancora raccolte dalla Memoria operativa.
 
 Lo Scanner documenti esegue OCR italiano nel browser su fotografie di DDT,
 fatture e note di credito. La foto non viene inviata al backend e gli asset OCR

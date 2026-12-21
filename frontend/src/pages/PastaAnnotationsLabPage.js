@@ -15,6 +15,9 @@ import {
 } from 'lucide-react';
 import Header from '../components/Header';
 import PastaAnnotationLearningPanel from '../components/laboratory/PastaAnnotationLearningPanel';
+import PastaAnnotationTeachPanel, {
+  DIMENSION_LABELS,
+} from '../components/laboratory/PastaAnnotationTeachPanel';
 import { useAuth } from '../contexts/AuthContext';
 import {
   filterLearningSuggestions,
@@ -27,22 +30,11 @@ import {
 
 const API = `${process.env.REACT_APP_BACKEND_URL}/api`;
 
-const DIMENSION_LABELS = {
-  service_mode: 'Servizio',
-  serving_container: 'Contenitore',
-  kitchen_coordination: 'Coordinamento',
-  dining_area: 'Sala',
-  packaging: 'Confezione',
-  pasta_format: 'Formato',
-  preparation_request: 'Preparazione',
-  cooking_request: 'Cottura',
-  safety_note: 'Sicurezza',
-};
-
 const CERTAINTY_LABELS = {
   confirmed: 'Confermato',
   literal: 'Testo letterale',
   observed_code: 'Codice osservato',
+  taught: 'Insegnato da te',
 };
 
 const VIEWS = [
@@ -205,6 +197,82 @@ const PastaAnnotationsLabPage = () => {
     }
   }, [loadData, token]);
 
+  const updateLearning = useCallback((change) => {
+    setData(current => (current ? change(current) : current));
+  }, []);
+
+  // The whole analysis is heavy: teach several words, then refresh once.
+  const teachMeaning = useCallback(async (payload) => {
+    setSavingDecision(payload.phrase);
+    setLearningMessage('');
+    setError('');
+    try {
+      const response = await axios.post(
+        `${API}/lab/pasta-annotations/meanings`,
+        payload,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      const { meaning } = response.data;
+      updateLearning((current) => {
+        const catalog = current.learning?.meaning_catalog || [];
+        const known = catalog.some(item => (
+          item.dimension === meaning.dimension && item.code === meaning.code
+        ));
+        return {
+          ...current,
+          unknown_fragments: (current.unknown_fragments || []).filter(
+            item => item.fragment !== meaning.phrase_normalized,
+          ),
+          learning: {
+            ...current.learning,
+            taught_meanings: [...(current.learning?.taught_meanings || []), meaning],
+            meaning_catalog: known ? catalog : [...catalog, meaning],
+          },
+        };
+      });
+      setLearningMessage(
+        `${meaning.phrase_normalized} vuol dire ${meaning.label}. Quando hai finito premi Aggiorna per ricalcolare i numeri.`,
+      );
+      return true;
+    } catch (requestError) {
+      const detail = requestError.response?.data?.detail;
+      setError(typeof detail === 'string' ? detail : 'Impossibile salvare la sigla.');
+      return false;
+    } finally {
+      setSavingDecision('');
+    }
+  }, [token, updateLearning]);
+
+  const undoMeaning = useCallback(async (item) => {
+    if (!window.confirm(`Dimenticare che ${item.phrase_normalized} vuol dire ${item.label}?`)) return;
+    setSavingDecision(item.id);
+    setLearningMessage('');
+    setError('');
+    try {
+      await axios.delete(
+        `${API}/lab/pasta-annotations/meanings/${item.id}`,
+        { headers: { Authorization: `Bearer ${token}` } },
+      );
+      updateLearning(current => ({
+        ...current,
+        learning: {
+          ...current.learning,
+          taught_meanings: (current.learning?.taught_meanings || []).filter(
+            taught => taught.id !== item.id,
+          ),
+        },
+      }));
+      setLearningMessage('Sigla dimenticata. Premi Aggiorna per ricalcolare i numeri.');
+    } catch (requestError) {
+      setError(
+        requestError.response?.data?.detail
+        || 'Impossibile dimenticare la sigla.',
+      );
+    } finally {
+      setSavingDecision('');
+    }
+  }, [token, updateLearning]);
+
   const pastaOptions = useMemo(
     () => Object.keys(data?.pasta_counts || {}).sort(),
     [data],
@@ -265,7 +333,7 @@ const PastaAnnotationsLabPage = () => {
     groups: filteredGroups.length,
   }[activeView] || 0;
   const activeViewHasContent = (
-    activeView === 'learning'
+    activeView === 'learning' || activeView === 'unknown'
       ? true
       : activeView === 'groups'
       ? Number(grouping.reconstructed_group_count || 0) > 0
@@ -275,7 +343,6 @@ const PastaAnnotationsLabPage = () => {
   const emptyLabel = {
     learning: 'Nessuna proposta da verificare',
     signals: 'Nessun segnale nel periodo',
-    unknown: 'Nessun testo da interpretare',
     raw: 'Nessuna frase completa nel periodo',
     groups: 'Nessuna comanda multipla ricostruita',
   }[activeView];
@@ -350,42 +417,20 @@ const PastaAnnotationsLabPage = () => {
   );
 
   const renderUnknowns = () => (
-    <div className="overflow-x-auto">
-      <table className="w-full min-w-[900px] text-left">
-        <thead className="bg-gray-100 border-b border-gray-300">
-          <tr className="text-xs uppercase text-gray-600">
-            <th className="px-4 py-3 font-bold">Testo</th>
-            <th className="px-4 py-3 font-bold text-right">Paste</th>
-            <th className="px-4 py-3 font-bold text-right">% paste</th>
-            <th className="px-4 py-3 font-bold">Paste coinvolte</th>
-            <th className="px-4 py-3 font-bold">Locali</th>
-            <th className="px-4 py-3 font-bold">Riscontri</th>
-          </tr>
-        </thead>
-        <tbody className="divide-y divide-gray-200">
-          {filteredUnknowns.map(item => (
-            <tr key={item.fragment} className="align-top hover:bg-gray-50">
-              <td className="px-4 py-4 font-bold text-gray-950">{item.fragment}</td>
-              <td className="px-4 py-4 text-right font-bold text-gray-950">
-                {displayedCount(item)}
-              </td>
-              <td className="px-4 py-4 text-right text-gray-700">
-                {displayedShare(item).toLocaleString('it-IT', { maximumFractionDigits: 2 })}%
-              </td>
-              <td className="px-4 py-4 text-sm text-gray-700">
-                {breakdownText(item.pasta_counts)}
-              </td>
-              <td className="px-4 py-4 text-sm text-gray-700">
-                {breakdownText(displayedLocations(item))}
-              </td>
-              <td className="px-4 py-4">
-                <Examples examples={displayedExamples(item)} />
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
+    <PastaAnnotationTeachPanel
+      items={filteredUnknowns.map(item => ({
+        ...item,
+        count: displayedCount(item),
+        locations: breakdownText(displayedLocations(item)),
+      }))}
+      catalog={learning.meaning_catalog || []}
+      taught={learning.taught_meanings || []}
+      message={learningMessage}
+      saving={Boolean(savingDecision)}
+      renderExamples={item => <Examples examples={displayedExamples(item)} />}
+      onTeach={teachMeaning}
+      onUndo={undoMeaning}
+    />
   );
 
   const renderRaw = () => (

@@ -12,6 +12,7 @@ from app.schemas import (
     DocumentScanAnalyzeRequest,
     DocumentScanFeedback,
     PastaAnnotationDecision,
+    PastaAnnotationMeaning,
 )
 from app.services.analysis import (
     ANALYSIS_ORDER_SOURCES,
@@ -30,6 +31,11 @@ from app.services.pasta_annotation_learning import (
     delete_pasta_annotation_decision,
     load_pasta_annotation_learning,
     save_pasta_annotation_decision,
+)
+from app.services.pasta_annotation_meanings import (
+    delete_pasta_annotation_meaning,
+    load_pasta_annotation_meanings,
+    save_pasta_annotation_meaning,
 )
 from app.services.pasta_annotations import (
     build_pasta_annotation_stats,
@@ -140,6 +146,11 @@ async def get_pasta_annotations_lab(
 ):
     _require_simone_laboratory(token_data)
     learning_state = await load_pasta_annotation_learning(db)
+    meaning_state = await load_pasta_annotation_meanings(db)
+    vocabulary_payload = {
+        "taught_meanings": meaning_state["taught_meanings"],
+        "meaning_catalog": meaning_state["meaning_catalog"],
+    }
 
     today = datetime.now(ROME_TZ).date()
     selected_end = _parse_lab_date(end_date, default=today, field="end_date")
@@ -213,6 +224,7 @@ async def get_pasta_annotations_lab(
                 "suggestions": [],
                 "confirmed_aliases": learning_state["confirmed_aliases"],
                 "dismissed_pairs": learning_state["dismissed_pairs"],
+                **vocabulary_payload,
             },
         }
 
@@ -286,6 +298,7 @@ async def get_pasta_annotations_lab(
                 fallback_dictionaries=fallback_dictionaries,
                 locations_by_id=locations_by_id,
                 target_aliases=learning_state["alias_map"],
+                phrase_meanings=meaning_state["phrase_meanings"],
                 max_raw_variants=None,
             )
         )
@@ -318,6 +331,7 @@ async def get_pasta_annotations_lab(
             "suggestions": suggestions,
             "confirmed_aliases": learning_state["confirmed_aliases"],
             "dismissed_pairs": learning_state["dismissed_pairs"],
+            **vocabulary_payload,
         },
     }
 
@@ -342,5 +356,29 @@ async def undo_pasta_annotation_decision(
     _require_simone_laboratory(token_data)
     try:
         return await delete_pasta_annotation_decision(db, decision_id)
+    except ValueError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+
+
+@router.post("/lab/pasta-annotations/meanings")
+async def teach_pasta_annotation_meaning(
+    data: PastaAnnotationMeaning,
+    token_data: dict = Depends(verify_token),
+):
+    _require_simone_laboratory(token_data)
+    try:
+        return await save_pasta_annotation_meaning(db, data, token_data)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.delete("/lab/pasta-annotations/meanings/{meaning_id}")
+async def undo_pasta_annotation_meaning(
+    meaning_id: str,
+    token_data: dict = Depends(verify_token),
+):
+    _require_simone_laboratory(token_data)
+    try:
+        return await delete_pasta_annotation_meaning(db, meaning_id)
     except ValueError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc

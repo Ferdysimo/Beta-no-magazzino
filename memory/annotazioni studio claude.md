@@ -256,6 +256,25 @@ stessi tre della sezione 1. Il frontend del ramo non è stato letto.
 
 ## 6. Pagina Annotazioni paste
 
+### 6.0 Avanzamento al 21/12/2026
+
+Il titolare ha approvato il lavoro in due passi.
+
+1. **Vocabolario: fatto.** Regole v4, sigle uguali riunite e pulsante "Insegna" in
+   "Da interpretare". Sulle frasi reali ricorrenti (almeno 3 volte in sei mesi) le
+   note capite per intero passano dall'83,7% al 93,7%.
+2. **Pagina con i numeri: da fare, si riparte da qui.** Asporto, consegne, formati e
+   aggiunte in prima pagina; confronto tra locali e con il periodo precedente;
+   incrocio tra pasta e richiesta; conteggi preparati di notte. Contare anche le
+   paste `XL` e quelle scritte male, solo in questa pagina: gran parte di cio che
+   resta sconosciuto e il nome della pasta dopo `XL`. Avvisare quando un locale non
+   usa una sigla (`S` si scrive quasi solo in un locale), altrimenti il confronto
+   inganna.
+
+Restano aperti: significato di `BIC`, `TEL` e `T`; `S/PEPE` ancora letto come cliente
+da solo; proposta di gruppi di parole simili. I paragrafi 6.1, 6.2 e 6.4 descrivono
+la situazione precedente al passo 1.
+
 ### 6.1 Come funziona oggi
 
 - `GET /lab/pasta-annotations` (`backend/app/routers/laboratory.py:133`) legge tutte

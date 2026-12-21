@@ -19,6 +19,7 @@ from .laboratory import (
     DocumentScanFeedback,
     DocumentScanFeedbackRow,
     PastaAnnotationDecision,
+    PastaAnnotationMeaning,
 )
 from .orders import (
     DeletionLog,
@@ -60,6 +61,7 @@ __all__ = [
     "DocumentScanFeedback",
     "DocumentScanFeedbackRow",
     "PastaAnnotationDecision",
+    "PastaAnnotationMeaning",
     "FatturaGlobaleCreate",
     "FatturaUpload",
     "DiagnosticDeviceRegistryUpdate",

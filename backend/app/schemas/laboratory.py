@@ -38,3 +38,10 @@ class PastaAnnotationDecision(BaseModel):
     right_target: str = Field(min_length=3, max_length=60)
     decision: Literal["same", "different"]
     canonical_target: Optional[str] = Field(default=None, max_length=60)
+
+
+class PastaAnnotationMeaning(BaseModel):
+    phrase: str = Field(min_length=1, max_length=60)
+    meaning_key: Optional[str] = Field(default=None, max_length=120)
+    label: Optional[str] = Field(default=None, max_length=40)
+    dimension: Optional[str] = Field(default=None, max_length=40)
