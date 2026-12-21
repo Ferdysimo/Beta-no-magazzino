@@ -41,6 +41,10 @@ aperti. Non contiene credenziali o istruzioni segrete.
   verso il magazzino dopo 90 giorni.
 - [`CHANGELOG_MULTI_AGENT_ARCHIVE.md`](CHANGELOG_MULTI_AGENT_ARCHIVE.md):
   storico meno recente.
+- [`annotazioni studio claude.md`](<annotazioni studio claude.md>): fotografia
+  dello studio del 21 dicembre 2026, con bug riprodotti, incongruenze tra
+  documenti e codice e analisi delle Annotazioni paste. Non sostituisce PRD e
+  TODO.
 
 ### `security/`
 

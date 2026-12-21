@@ -178,6 +178,15 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 ## 📋 LOG MODIFICHE / CHANGE LOG
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
+### [2026-12-21 22:32 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
+**Tipo**: docs | studio progetto | annotazioni paste
+**File toccati**:
+- `/app/memory/annotazioni studio claude.md`
+- `/app/memory/{INDEX,CHANGELOG_MULTI_AGENT}.md`
+**Descrizione**: Su richiesta del titolare, salvate le note dello studio completo del progetto fatto sul commit `4c86143`: bug riprodotti, difetti letti nel codice, incongruenze tra documenti e codice, lavori aperti e analisi della pagina Annotazioni paste con una proposta ancora da decidere. Nessuna modifica a codice applicativo, dati o VPS.
+**Testato**: si, per questa modifica solo documentale (igiene repository, `git diff --check`, codifica UTF-8 con BOM). Le prove citate nelle note sono state eseguite durante lo studio in una copia isolata con MongoDB temporaneo e dati finti; il paragrafo 7 elenca cosa non e stato verificato.
+**Note per il prossimo agente**: i bug elencati non sono ancora corretti e non sono stati inseriti nel TODO, la priorita la decide il titolare. Le osservazioni di sicurezza sono fuori dalla repository: chiederle al titolare. La CI resta rossa per i tre test di contratto gia falliti dal 2 dicembre. Nessun deploy richiesto.
+
 ### [2026-12-19 15:52 CET] - Codex (OpenAI)
 **Tipo**: feature | magazzino | disponibilita Gioia
 **File toccati**:
