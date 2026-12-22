@@ -11,6 +11,7 @@ from annotation_semantics import (
     canonicalize_annotation_target,
     normalize_annotation_target,
 )
+from app.core.pacing import WorkerPace
 
 MAX_LEARNED_ALIASES = 500
 MAX_DISMISSED_PAIRS = 2000
@@ -132,6 +133,9 @@ def _target_profiles(signals: Iterable[dict]) -> dict[str, dict]:
                 example.get("order_id"),
                 example.get("order_number"),
                 example.get("restaurant_id"),
+                example.get("business_date"),
+                example.get("pasta_sigla"),
+                example.get("annotation_raw"),
             )
             if key in profile["example_keys"]:
                 continue
@@ -289,9 +293,11 @@ def build_pasta_annotation_suggestions(
     static_canonicals = annotation_target_canonicals()
     suggestions = []
 
+    pace = WorkerPace(50)
     for left_target, right_target in sorted(
         _suggestion_candidate_pairs(selected_profiles_by_target)
     ):
+        pace.step()
         left = selected_profiles_by_target[left_target]
         right = selected_profiles_by_target[right_target]
         shared_contexts = sorted(left["contexts"] & right["contexts"])

@@ -178,6 +178,18 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 ## 📋 LOG MODIFICHE / CHANGE LOG
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
+### [2026-12-22 07:05 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
+**Tipo**: feature | laboratorio | annotazioni paste | prestazioni
+**File toccati**:
+- `backend/app/services/pasta_annotation_{counts,numbers,details}.py`, `backend/app/tasks/pasta_annotation_numbers.py`, `backend/app/core/pacing.py` (nuovi)
+- `backend/app/{bootstrap,routers/laboratory}.py`, `backend/app/services/{pasta_annotations,pasta_annotation_learning}.py`, `backend/annotation_semantics.py`
+- `backend/tests/test_{pasta_annotation_numbers,pasta_annotations_lab,phase1_foundations_contract,phase3_module_contract}.py`
+- `frontend/src/pages/PastaAnnotationsLabPage.js`, `frontend/src/components/laboratory/PastaAnnotationNumbersPanel{,.test}.js`, `frontend/src/utils/laboratory{,.test}.js`, `frontend/public/version.json`
+- `memory/{PRD,CHANGELOG_MULTI_AGENT,annotazioni studio claude}.md`
+**Descrizione**: Secondo passo: Annotazioni paste si apre sui numeri (totali con confronto, locali, consegne, formati, aggiunte, richieste, pasta per pasta). Prima ogni apertura rileggeva tutti gli ordini e rallentava la Cassa. Ora ogni notte alle 03:30 si preparano i conteggi del giorno chiuso in `lab_pasta_annotation_daily_counts` e tutte le schede leggono solo quelli; il vocabolario si applica in lettura, quindi le parole insegnate valgono subito anche per il passato. Nuova route `GET /lab/pasta-annotations/numbers`, solo Simone (403 per tutti gli altri). `GET /lab/pasta-annotations` mantiene percorso e permessi ma non legge piu gli ordini, arriva fino a ieri ed elenca al massimo 200 voci per lista. Solo in questa pagina si contano anche `XL`, lettere ripetute e lettere invertite: Report e Analisi invariati. Rimossa la vecchia analisi ordine per ordine.
+**Testato**: backend 384 superati e 36 saltati (integrazione isolata e test che richiedono un server attivo, non eseguiti); frontend 115 su 117, i 2 falliti sono `MediaLocaliPage`, gia presenti prima. Build React completata. Su Mongo temporaneo con 504.348 ordini finti: totali di 10 giorni uguali al conteggio ordine per ordine; giorni mancanti segnalati e recuperati; attesa mediana della Cassa da 4 a 6-10 ms con la pagina al lavoro (prima 188), un picco isolato di 103 ms aprendo Dettaglio su sei mesi. Browser: schede, filtri, date, insegna e annulla, larghezza telefono 375 px. Non provata su un telefono vero ne sulla VPS.
+**Note per il prossimo agente**: non reintrodurre letture degli ordini nelle route della pagina. `WorkerPace` inserisce brevi pause nei calcoli in thread: senza, il GIL rallenta la Cassa. Se cambia `recognize_lab_pasta` alzare `PASTA_ANNOTATION_COUNTS_VERSION`. In `annotation_semantics.py` aggiunto solo il parametro facoltativo `include_note_sets`: parser e regole restano v4 e v3, Memoria operativa invariata. Deploy: `git pull`, build frontend e riavvio backend; nessun pip install, migrazione o variabile nuova. Dopo il primo riavvio lo storico si prepara da solo in alcuni minuti, partendo da ieri.
+
 ### [2026-12-21 22:58 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
 **Tipo**: feature | laboratorio | annotazioni paste
 **File toccati**:

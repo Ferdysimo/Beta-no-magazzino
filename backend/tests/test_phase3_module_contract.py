@@ -33,14 +33,14 @@ from app.routers import (
 )
 
 
-EXPECTED_OPENAPI_SHA256 = "09ef3f8474c33862671af20e3097c37232426186afd05091e5f78778e8c3aff3"
+EXPECTED_OPENAPI_SHA256 = "b42f9d94ce63e5026b825f44d3edf010848a94813bb95ff0dfa902f9ae6d1d6f"
 
 
 def test_phase3_keeps_exact_openapi_contract_and_unique_routes():
     schema = server.app.openapi()
     payload = json.dumps(schema, sort_keys=True, separators=(",", ":")).encode()
     assert hashlib.sha256(payload).hexdigest() == EXPECTED_OPENAPI_SHA256
-    assert len(schema["paths"]) == 101
+    assert len(schema["paths"]) == 102
 
     route_pairs = [
         (method, route.path)

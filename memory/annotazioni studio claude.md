@@ -256,24 +256,33 @@ stessi tre della sezione 1. Il frontend del ramo non è stato letto.
 
 ## 6. Pagina Annotazioni paste
 
-### 6.0 Avanzamento al 21/12/2026
+### 6.0 Avanzamento al 22/12/2026
 
-Il titolare ha approvato il lavoro in due passi.
+Il titolare ha approvato il lavoro in due passi, entrambi fatti nel codice.
 
-1. **Vocabolario: fatto.** Regole v4, sigle uguali riunite e pulsante "Insegna" in
-   "Da interpretare". Sulle frasi reali ricorrenti (almeno 3 volte in sei mesi) le
-   note capite per intero passano dall'83,7% al 93,7%.
-2. **Pagina con i numeri: da fare, si riparte da qui.** Asporto, consegne, formati e
-   aggiunte in prima pagina; confronto tra locali e con il periodo precedente;
-   incrocio tra pasta e richiesta; conteggi preparati di notte. Contare anche le
-   paste `XL` e quelle scritte male, solo in questa pagina: gran parte di cio che
-   resta sconosciuto e il nome della pasta dopo `XL`. Avvisare quando un locale non
-   usa una sigla (`S` si scrive quasi solo in un locale), altrimenti il confronto
-   inganna.
+1. **Vocabolario** (21/12). Sulle frasi reali ricorrenti le note capite per intero
+   passano dall'83,7% al 93,7%.
+2. **Pagina con i numeri** (22/12). Schede Numeri, Insegna le sigle e Dettaglio,
+   tutte basate su conteggi preparati di notte. Il titolare ha chiesto di poterla
+   aprire durante il servizio e ha tolto "Cliente da solo" dal confronto tra locali.
 
-Restano aperti: significato di `BIC`, `TEL` e `T`; `S/PEPE` ancora letto come cliente
-da solo; proposta di gruppi di parole simili. I paragrafi 6.1, 6.2 e 6.4 descrivono
-la situazione precedente al passo 1.
+Misure su 504.348 ordini finti costruiti con le frasi reali (**provato** in locale):
+
+| Azione | Durata | Attesa mediana della Cassa |
+| --- | --- | --- |
+| Pagina chiusa | - | 4 ms |
+| Numeri, 30 giorni | 0,4 s | 6 ms |
+| Dettaglio, 30 giorni | 0,2 s | 10 ms |
+| Dettaglio, 182 giorni | 0,7 s | 9 ms, un picco di 103 ms |
+| Preparazione di 182 giorni senza pause | 36 s | 7 ms |
+
+La vecchia analisi impiegava 6,7 s su 75.000 ordini e portava la Cassa a 188 ms.
+
+`BIC` accompagna quasi sempre parmigiano o pecorino (2.170 volte su 2.176 nelle
+frasi ricorrenti): quelle paste sono gia contate tra le aggiunte. Restano aperti:
+significato di `TEL` e `T`; `S/PEPE` ancora letto come cliente da solo; proposta di
+gruppi di parole simili; esportazione Excel; parole insegnate non raccolte dalla
+Memoria operativa. I paragrafi 6.1, 6.2 e 6.4 descrivono la situazione precedente.
 
 ### 6.1 Come funziona oggi
 

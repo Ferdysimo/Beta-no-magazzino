@@ -28,6 +28,7 @@ from app.services.seeding import _ensure_beverages_seeded
 from app.tasks.maintenance import cleanup_old_uploads
 from app.tasks.email_notifications import email_notification_scheduler
 from app.tasks.midnight import midnight_scheduler
+from app.tasks.pasta_annotation_numbers import pasta_annotation_numbers_scheduler
 from app.tasks.stale_orders import recover_stale_orders
 from app.tasks.warehouse_inventory_snapshots import warehouse_inventory_snapshot_scheduler
 
@@ -195,6 +196,11 @@ async def initialize_application():
             unique=True,
             name="uniq_lab_pasta_annotation_meaning",
         )
+        await db.lab_pasta_annotation_daily_counts.create_index(
+            [("date_rome", 1)],
+            unique=True,
+            name="uniq_lab_pasta_annotation_daily_counts",
+        )
     except Exception as e:
         logger.warning(f"Could not create laboratory scanner indexes: {e}")
     logger.info("MongoDB indexes created")
@@ -219,6 +225,7 @@ async def lifespan(app: FastAPI):
         asyncio.create_task(midnight_scheduler()),
         asyncio.create_task(warehouse_inventory_snapshot_scheduler()),
         asyncio.create_task(email_notification_scheduler()),
+        asyncio.create_task(pasta_annotation_numbers_scheduler()),
     ]
     try:
         yield
@@ -237,6 +244,7 @@ async def startup_scheduler():
     asyncio.create_task(midnight_scheduler())
     asyncio.create_task(warehouse_inventory_snapshot_scheduler())
     asyncio.create_task(email_notification_scheduler())
+    asyncio.create_task(pasta_annotation_numbers_scheduler())
 
 
 api_router = APIRouter(prefix="/api")

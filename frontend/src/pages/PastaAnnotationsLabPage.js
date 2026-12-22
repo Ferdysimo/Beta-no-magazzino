@@ -1,4 +1,6 @@
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, {
+  useCallback, useEffect, useMemo, useRef, useState,
+} from 'react';
 import axios from 'axios';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -15,6 +17,7 @@ import {
 } from 'lucide-react';
 import Header from '../components/Header';
 import PastaAnnotationLearningPanel from '../components/laboratory/PastaAnnotationLearningPanel';
+import PastaAnnotationNumbersPanel from '../components/laboratory/PastaAnnotationNumbersPanel';
 import PastaAnnotationTeachPanel, {
   DIMENSION_LABELS,
 } from '../components/laboratory/PastaAnnotationTeachPanel';
@@ -37,12 +40,34 @@ const CERTAINTY_LABELS = {
   taught: 'Insegnato da te',
 };
 
-const VIEWS = [
-  { id: 'learning', label: 'Da confermare', Icon: Sparkles },
-  { id: 'signals', label: 'Segnali', Icon: BarChart3 },
-  { id: 'unknown', label: 'Da interpretare', Icon: CircleHelp },
-  { id: 'raw', label: 'Frasi complete', Icon: ListTree },
-  { id: 'groups', label: 'Probabili comande', Icon: Users },
+const TABS = [
+  { id: 'numbers', label: 'Numeri', Icon: BarChart3, views: [] },
+  {
+    id: 'teach',
+    label: 'Insegna le sigle',
+    Icon: Sparkles,
+    views: [
+      { id: 'unknown', label: 'Da interpretare', Icon: CircleHelp },
+      { id: 'learning', label: 'Da confermare', Icon: Sparkles },
+    ],
+  },
+  {
+    id: 'detail',
+    label: 'Dettaglio',
+    Icon: ListTree,
+    views: [
+      { id: 'signals', label: 'Tutte le sigle', Icon: Tags },
+      { id: 'raw', label: 'Frasi complete', Icon: ListTree },
+      { id: 'groups', label: 'Probabili comande', Icon: Users },
+    ],
+  },
+];
+
+const PERIODS = [
+  { id: '7', label: 'Ultimi 7 giorni' },
+  { id: '30', label: 'Ultimi 30 giorni' },
+  { id: 'month', label: 'Mese scorso' },
+  { id: 'custom', label: 'Scegli le date' },
 ];
 
 const inputDate = (date) => {
@@ -50,11 +75,20 @@ const inputDate = (date) => {
   return local.toISOString().slice(0, 10);
 };
 
-const initialPeriod = () => {
-  const end = new Date();
-  const start = new Date();
-  start.setDate(start.getDate() - 29);
-  return { start: inputDate(start), end: inputDate(end) };
+// Numbers are prepared at night, so every ready period ends yesterday.
+const periodDates = (id) => {
+  const today = new Date();
+  const [year, month, day] = [today.getFullYear(), today.getMonth(), today.getDate()];
+  if (id === 'month') {
+    return {
+      start: inputDate(new Date(year, month - 1, 1, 12)),
+      end: inputDate(new Date(year, month, 0, 12)),
+    };
+  }
+  return {
+    start: inputDate(new Date(year, month, day - Number(id), 12)),
+    end: inputDate(new Date(year, month, day - 1, 12)),
+  };
 };
 
 const breakdownText = (values) => (
@@ -72,10 +106,10 @@ const Examples = ({ examples }) => (
     <div className="mt-2 space-y-1.5">
       {(examples || []).map((example, index) => (
         <p
-          key={`${example.order_id || example.order_number}-${index}`}
+          key={`${example.business_date}-${index}`}
           className="text-xs text-gray-600 whitespace-nowrap"
         >
-          {example.business_date} / {example.location} / {example.pasta_sigla} / {example.annotation_raw}
+          {example.business_date} / {example.location} / {example.xl ? 'XL ' : ''}{example.pasta_sigla} / {example.annotation_raw}
         </p>
       ))}
     </div>
@@ -85,38 +119,66 @@ const Examples = ({ examples }) => (
 const PastaAnnotationsLabPage = () => {
   const navigate = useNavigate();
   const { token } = useAuth();
-  const [period, setPeriod] = useState(initialPeriod);
+  const [periodChoice, setPeriodChoice] = useState('30');
+  const [period, setPeriod] = useState(() => periodDates('30'));
   const [restaurantId, setRestaurantId] = useState('');
   const [appliedFilters, setAppliedFilters] = useState(() => ({
-    ...initialPeriod(),
+    ...periodDates('30'),
     restaurantId: '',
     revision: 0,
   }));
   const [pasta, setPasta] = useState('');
   const [search, setSearch] = useState('');
-  const [activeView, setActiveView] = useState('learning');
+  const [activeTab, setActiveTab] = useState('numbers');
+  const [activeView, setActiveView] = useState('unknown');
   const [data, setData] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [numbers, setNumbers] = useState(null);
+  const [vocabularyRevision, setVocabularyRevision] = useState(0);
+  const [loading, setLoading] = useState(false);
+  const [numbersLoading, setNumbersLoading] = useState(true);
+  const loadedAnalysis = useRef(null);
+  const loadedNumbers = useRef('');
   const [error, setError] = useState('');
   const [learningMessage, setLearningMessage] = useState('');
   const [savingDecision, setSavingDecision] = useState('');
+
+  const requestOptions = useMemo(() => ({
+    headers: { Authorization: `Bearer ${token}` },
+    params: {
+      start_date: appliedFilters.start,
+      end_date: appliedFilters.end,
+      ...(appliedFilters.restaurantId
+        ? { restaurant_id: appliedFilters.restaurantId }
+        : {}),
+    },
+  }), [appliedFilters, token]);
+
+  const loadNumbers = useCallback(async () => {
+    setNumbersLoading(true);
+    setError('');
+    try {
+      const response = await axios.get(`${API}/lab/pasta-annotations/numbers`, requestOptions);
+      setNumbers(response.data);
+    } catch (requestError) {
+      loadedNumbers.current = '';
+      setNumbers(null);
+      setError(
+        requestError.response?.data?.detail
+        || 'Impossibile caricare i numeri.',
+      );
+    } finally {
+      setNumbersLoading(false);
+    }
+  }, [requestOptions]);
 
   const loadData = useCallback(async () => {
     setLoading(true);
     setError('');
     try {
-      const response = await axios.get(`${API}/lab/pasta-annotations`, {
-        headers: { Authorization: `Bearer ${token}` },
-        params: {
-          start_date: appliedFilters.start,
-          end_date: appliedFilters.end,
-          ...(appliedFilters.restaurantId
-            ? { restaurant_id: appliedFilters.restaurantId }
-            : {}),
-        },
-      });
+      const response = await axios.get(`${API}/lab/pasta-annotations`, requestOptions);
       setData(response.data);
     } catch (requestError) {
+      loadedAnalysis.current = null;
       setError(
         requestError.response?.data?.detail
         || 'Impossibile caricare le annotazioni.',
@@ -124,11 +186,31 @@ const PastaAnnotationsLabPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [appliedFilters, token]);
+  }, [requestOptions]);
 
+  // Words and phrases are a bigger answer: ask for them only when they are open.
   useEffect(() => {
-    loadData();
-  }, [loadData]);
+    if (activeTab === 'numbers') {
+      const wanted = `${appliedFilters.revision}/${vocabularyRevision}`;
+      if (loadedNumbers.current === wanted) return;
+      loadedNumbers.current = wanted;
+      loadNumbers();
+    } else if (loadedAnalysis.current !== appliedFilters.revision) {
+      loadedAnalysis.current = appliedFilters.revision;
+      loadData();
+    }
+  }, [activeTab, appliedFilters.revision, loadData, loadNumbers, vocabularyRevision]);
+
+  const openTab = useCallback((tab) => {
+    setActiveTab(tab.id);
+    setError('');
+    if (tab.views.length) setActiveView(tab.views[0].id);
+  }, []);
+
+  const choosePeriod = useCallback((id) => {
+    setPeriodChoice(id);
+    if (id !== 'custom') setPeriod(periodDates(id));
+  }, []);
 
   const applyFilters = useCallback(() => {
     setAppliedFilters(current => ({
@@ -156,6 +238,7 @@ const PastaAnnotationsLabPage = () => {
         },
         { headers: { Authorization: `Bearer ${token}` } },
       );
+      setVocabularyRevision(current => current + 1);
       await loadData();
       setLearningMessage(
         decision === 'same'
@@ -185,6 +268,7 @@ const PastaAnnotationsLabPage = () => {
         `${API}/lab/pasta-annotations/decisions/${decision.id}`,
         { headers: { Authorization: `Bearer ${token}` } },
       );
+      setVocabularyRevision(current => current + 1);
       await loadData();
       setLearningMessage('Decisione annullata.');
     } catch (requestError) {
@@ -213,6 +297,7 @@ const PastaAnnotationsLabPage = () => {
         { headers: { Authorization: `Bearer ${token}` } },
       );
       const { meaning } = response.data;
+      setVocabularyRevision(current => current + 1);
       updateLearning((current) => {
         const catalog = current.learning?.meaning_catalog || [];
         const known = catalog.some(item => (
@@ -231,7 +316,7 @@ const PastaAnnotationsLabPage = () => {
         };
       });
       setLearningMessage(
-        `${meaning.phrase_normalized} vuol dire ${meaning.label}. Quando hai finito premi Aggiorna per ricalcolare i numeri.`,
+        `${meaning.phrase_normalized} vuol dire ${meaning.label}. La scheda Numeri è già aggiornata; per ricalcolare anche questa premi Aggiorna.`,
       );
       return true;
     } catch (requestError) {
@@ -253,6 +338,7 @@ const PastaAnnotationsLabPage = () => {
         `${API}/lab/pasta-annotations/meanings/${item.id}`,
         { headers: { Authorization: `Bearer ${token}` } },
       );
+      setVocabularyRevision(current => current + 1);
       updateLearning(current => ({
         ...current,
         learning: {
@@ -262,7 +348,7 @@ const PastaAnnotationsLabPage = () => {
           ),
         },
       }));
-      setLearningMessage('Sigla dimenticata. Premi Aggiorna per ricalcolare i numeri.');
+      setLearningMessage('Sigla dimenticata. La scheda Numeri è già aggiornata; per ricalcolare anche questa premi Aggiorna.');
     } catch (requestError) {
       setError(
         requestError.response?.data?.detail
@@ -318,10 +404,16 @@ const PastaAnnotationsLabPage = () => {
     [pasta],
   );
   const displayedExamples = useCallback(
-    item => (pasta ? item.pasta_examples?.[pasta] : item.examples) || [],
+    item => (item.examples || [])
+      .filter(example => !pasta || example.pasta_sigla === pasta)
+      .slice(0, 5),
     [pasta],
   );
 
+  const currentTab = TABS.find(tab => tab.id === activeTab);
+  const isNumbers = activeTab === 'numbers';
+  const busy = isNumbers ? numbersLoading : loading;
+  const restaurants = numbers?.restaurants || data?.restaurants || [];
   const summary = data?.summary || {};
   const grouping = data?.grouping || {};
   const learning = data?.learning || {};
@@ -332,6 +424,12 @@ const PastaAnnotationsLabPage = () => {
     raw: filteredAnnotations.length,
     groups: filteredGroups.length,
   }[activeView] || 0;
+  const viewTotal = {
+    signals: data?.listed_totals?.signals,
+    unknown: data?.listed_totals?.unknown_fragments,
+    raw: data?.listed_totals?.annotations,
+  }[activeView] || 0;
+  const missingDays = (isNumbers ? numbers : data)?.missing_days || 0;
   const activeViewHasContent = (
     activeView === 'learning' || activeView === 'unknown'
       ? true
@@ -451,11 +549,6 @@ const PastaAnnotationsLabPage = () => {
             <tr key={item.annotation} className="align-top hover:bg-gray-50">
               <td className="px-4 py-4">
                 <p className="font-bold text-gray-950">{item.annotation}</p>
-                {(item.raw_variants || []).length > 1 && (
-                  <p className="text-xs text-gray-500 mt-1">
-                    {(item.raw_variants || []).map(variant => variant.value).join(' / ')}
-                  </p>
-                )}
               </td>
               <td className="px-4 py-4 text-right font-bold text-gray-950">
                 {displayedCount(item)}
@@ -555,7 +648,7 @@ const PastaAnnotationsLabPage = () => {
             </span>
           </div>
           <span className="text-xs font-semibold text-gray-800 shrink-0">
-            Apprendimento assistito
+            Fino a ieri
           </span>
         </div>
 
@@ -565,7 +658,7 @@ const PastaAnnotationsLabPage = () => {
               Annotazioni paste
             </h1>
             <p className="text-sm text-gray-500 mt-1">
-              Il sistema propone, tu decidi cosa significa
+              Cosa chiedono i clienti, locale per locale
             </p>
           </div>
           <button
@@ -579,26 +672,18 @@ const PastaAnnotationsLabPage = () => {
         </div>
 
         <section className="border-y border-gray-300 py-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-[1fr_1fr_1.2fr_auto] gap-3 items-end">
+          <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_auto] gap-3 items-end">
             <label className="block">
-              <span className="block text-xs font-bold text-gray-600 uppercase mb-1.5">Dal</span>
-              <input
-                type="date"
-                value={period.start}
-                max={period.end}
-                onChange={(event) => setPeriod(current => ({ ...current, start: event.target.value }))}
+              <span className="block text-xs font-bold text-gray-600 uppercase mb-1.5">Periodo</span>
+              <select
+                value={periodChoice}
+                onChange={(event) => choosePeriod(event.target.value)}
                 className="input-touch w-full"
-              />
-            </label>
-            <label className="block">
-              <span className="block text-xs font-bold text-gray-600 uppercase mb-1.5">Al</span>
-              <input
-                type="date"
-                value={period.end}
-                min={period.start}
-                onChange={(event) => setPeriod(current => ({ ...current, end: event.target.value }))}
-                className="input-touch w-full"
-              />
+              >
+                {PERIODS.map(item => (
+                  <option key={item.id} value={item.id}>{item.label}</option>
+                ))}
+              </select>
             </label>
             <label className="block">
               <span className="block text-xs font-bold text-gray-600 uppercase mb-1.5">Locale</span>
@@ -608,7 +693,7 @@ const PastaAnnotationsLabPage = () => {
                 className="input-touch w-full"
               >
                 <option value="">Tutti i locali</option>
-                {(data?.restaurants || []).map(item => (
+                {restaurants.map(item => (
                   <option key={item.id} value={item.id}>{item.location}</option>
                 ))}
               </select>
@@ -616,15 +701,61 @@ const PastaAnnotationsLabPage = () => {
             <button
               type="button"
               onClick={applyFilters}
-              disabled={loading}
-              title="Aggiorna dati"
-              aria-label="Aggiorna dati"
-              className="h-[52px] w-full lg:w-[52px] inline-flex items-center justify-center bg-gray-900 hover:bg-black text-white rounded-md disabled:opacity-50"
+              disabled={busy}
+              className="h-[52px] px-5 inline-flex items-center justify-center gap-2 bg-gray-900 hover:bg-black text-white font-bold rounded-md disabled:opacity-50"
             >
-              <RefreshCw size={19} className={loading ? 'animate-spin' : ''} aria-hidden="true" />
+              <RefreshCw size={19} className={busy ? 'animate-spin' : ''} aria-hidden="true" />
+              Aggiorna
             </button>
           </div>
+          {periodChoice === 'custom' && (
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 mt-3">
+              <label className="block">
+                <span className="block text-xs font-bold text-gray-600 uppercase mb-1.5">Dal</span>
+                <input
+                  type="date"
+                  value={period.start}
+                  max={period.end}
+                  onChange={(event) => setPeriod(current => ({ ...current, start: event.target.value }))}
+                  className="input-touch w-full"
+                />
+              </label>
+              <label className="block">
+                <span className="block text-xs font-bold text-gray-600 uppercase mb-1.5">Al</span>
+                <input
+                  type="date"
+                  value={period.end}
+                  min={period.start}
+                  max={periodDates('7').end}
+                  onChange={(event) => setPeriod(current => ({ ...current, end: event.target.value }))}
+                  className="input-touch w-full"
+                />
+              </label>
+            </div>
+          )}
         </section>
+
+        <div className="mt-4 border-b border-gray-300 overflow-x-auto">
+          <div className="flex min-w-max" role="tablist" aria-label="Sezioni annotazioni">
+            {TABS.map(tab => (
+              <button
+                key={tab.id}
+                type="button"
+                role="tab"
+                aria-selected={activeTab === tab.id}
+                onClick={() => openTab(tab)}
+                className={`h-12 px-2.5 sm:px-4 inline-flex items-center gap-2 border-b-2 text-sm font-bold ${
+                  activeTab === tab.id
+                    ? 'border-gray-950 text-gray-950'
+                    : 'border-transparent text-gray-500 hover:text-gray-800'
+                }`}
+              >
+                <tab.Icon size={17} className="hidden sm:block" aria-hidden="true" />
+                {tab.label}
+              </button>
+            ))}
+          </div>
+        </div>
 
         {error && (
           <div className="mt-5 bg-red-50 border border-red-300 text-red-900 rounded-md px-4 py-3 text-sm font-semibold">
@@ -632,112 +763,147 @@ const PastaAnnotationsLabPage = () => {
           </div>
         )}
 
-        <section className="grid grid-cols-2 lg:grid-cols-4 border-b border-gray-300 mt-5">
-          <div className="py-4 pr-3 border-r border-gray-300">
-            <p className="text-xs font-bold uppercase text-gray-500">Paste riconosciute</p>
-            <p className="text-2xl font-bold text-gray-950 mt-1">{summary.recognized_orders || 0}</p>
-          </div>
-          <div className="py-4 px-3 lg:px-5 lg:border-r border-gray-300">
-            <p className="text-xs font-bold uppercase text-gray-500">Con testo</p>
-            <p className="text-2xl font-bold text-gray-950 mt-1">{summary.annotated_orders || 0}</p>
-          </div>
-          <div className="py-4 pr-3 lg:px-5 border-r border-gray-300 border-t lg:border-t-0">
-            <p className="text-xs font-bold uppercase text-gray-500">Con segnali</p>
-            <p className="text-2xl font-bold text-gray-950 mt-1">{summary.orders_with_signals || 0}</p>
-          </div>
-          <div className="py-4 pl-3 lg:pl-5 border-t lg:border-t-0">
-            <p className="text-xs font-bold uppercase text-gray-500">Probabili comande</p>
-            <p className="text-2xl font-bold text-gray-950 mt-1">{grouping.reconstructed_group_count || 0}</p>
-          </div>
-        </section>
+        {!busy && missingDays > 0 && (
+          <p
+            role="status"
+            className="mt-4 bg-amber-50 border border-amber-300 text-amber-950 rounded-md px-4 py-3 text-sm font-semibold"
+          >
+            {missingDays === 1
+              ? 'Manca ancora 1 giorno di questo periodo.'
+              : `Mancano ancora ${missingDays} giorni di questo periodo.`}
+            {' '}Il sistema li sta preparando: riprova tra qualche minuto.
+          </p>
+        )}
 
-        <div className="mt-5 flex flex-col md:flex-row md:items-end gap-3">
-          <label className="block flex-1">
-            <span className="block text-xs font-bold text-gray-600 uppercase mb-1.5">Cerca</span>
-            <div className="relative">
-              <Search
-                size={18}
-                className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
-                aria-hidden="true"
+        {isNumbers && (
+          <div className="mt-4">
+            {numbersLoading && (
+              <div className="min-h-[280px] flex items-center justify-center">
+                <RefreshCw size={26} className="animate-spin text-gray-500" aria-label="Caricamento" />
+              </div>
+            )}
+            {!numbersLoading && numbers && (
+              <PastaAnnotationNumbersPanel
+                numbers={numbers}
+                selectedRestaurantId={appliedFilters.restaurantId}
               />
-              <input
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                className="input-touch w-full pl-10"
-              />
-            </div>
-          </label>
-          <label className="block md:w-64">
-            <span className="block text-xs font-bold text-gray-600 uppercase mb-1.5">Pasta</span>
-            <select
-              value={pasta}
-              onChange={(event) => setPasta(event.target.value)}
-              className="input-touch w-full"
-            >
-              <option value="">Tutte le paste</option>
-              {pastaOptions.map(sigla => (
-                <option key={sigla} value={sigla}>{sigla}</option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        <div className="mt-5 border-b border-gray-300 flex items-end justify-between gap-4 overflow-x-auto">
-          <div className="flex min-w-max" role="tablist" aria-label="Vista annotazioni">
-            {VIEWS.map(({ id, label, Icon }) => (
-              <button
-                key={id}
-                type="button"
-                role="tab"
-                aria-selected={activeView === id}
-                onClick={() => setActiveView(id)}
-                className={`h-11 px-3 sm:px-4 inline-flex items-center gap-2 border-b-2 text-sm font-bold ${
-                  activeView === id
-                    ? 'border-gray-950 text-gray-950'
-                    : 'border-transparent text-gray-500 hover:text-gray-800'
-                }`}
-              >
-                <Icon size={17} aria-hidden="true" />
-                {label}
-              </button>
-            ))}
+            )}
           </div>
-          <span className="pb-3 text-sm font-semibold text-gray-500 whitespace-nowrap">
-            {viewCount} voci
-          </span>
-        </div>
+        )}
 
-        <section className="mt-3 bg-white border border-gray-300 rounded-md overflow-hidden">
-          {loading ? (
-            <div className="min-h-[280px] flex items-center justify-center">
-              <RefreshCw size={26} className="animate-spin text-gray-500" aria-label="Caricamento" />
-            </div>
-          ) : !activeViewHasContent ? (
-            <div className="min-h-[240px] flex flex-col items-center justify-center text-center px-6">
-              <CalendarDays size={30} className="text-gray-400" aria-hidden="true" />
-              <p className="mt-3 font-semibold text-gray-700">{emptyLabel}</p>
-            </div>
-          ) : (
-            <>
-              {activeView === 'learning' && renderLearning()}
-              {activeView === 'signals' && renderSignals()}
-              {activeView === 'unknown' && renderUnknowns()}
-              {activeView === 'raw' && renderRaw()}
-              {activeView === 'groups' && renderGroups()}
-            </>
-          )}
-        </section>
+        {!isNumbers && (
+          <>
+            {activeTab === 'detail' && (
+              <section className="grid grid-cols-2 lg:grid-cols-4 border-b border-gray-300 mt-5">
+                <div className="py-4 pr-3 border-r border-gray-300">
+                  <p className="text-xs font-bold uppercase text-gray-500">Paste riconosciute</p>
+                  <p className="text-2xl font-bold text-gray-950 mt-1">{summary.recognized_orders || 0}</p>
+                </div>
+                <div className="py-4 px-3 lg:px-5 lg:border-r border-gray-300">
+                  <p className="text-xs font-bold uppercase text-gray-500">Con testo</p>
+                  <p className="text-2xl font-bold text-gray-950 mt-1">{summary.annotated_orders || 0}</p>
+                </div>
+                <div className="py-4 pr-3 lg:px-5 border-r border-gray-300 border-t lg:border-t-0">
+                  <p className="text-xs font-bold uppercase text-gray-500">Con segnali</p>
+                  <p className="text-2xl font-bold text-gray-950 mt-1">{summary.orders_with_signals || 0}</p>
+                </div>
+                <div className="py-4 pl-3 lg:pl-5 border-t lg:border-t-0">
+                  <p className="text-xs font-bold uppercase text-gray-500">Probabili comande</p>
+                  <p className="text-2xl font-bold text-gray-950 mt-1">{grouping.reconstructed_group_count || 0}</p>
+                </div>
+              </section>
+            )}
 
-        <div className="mt-4 text-xs text-gray-500 flex flex-wrap items-center justify-between gap-3">
-          <span>
-            Parser v{data?.parser_version || 1} / regole v{data?.ruleset_version || 1}
-            {' / '}apprendimento v{learning.version || 1}
-          </span>
-          <span>
-            Gruppi pager v{grouping.rule_version || 1} / ricostruzioni non autoritative
-          </span>
-        </div>
+            <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap gap-2" role="group" aria-label="Vista annotazioni">
+                {currentTab.views.map(({ id, label, Icon }) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed={activeView === id}
+                    onClick={() => setActiveView(id)}
+                    className={`h-11 px-3 sm:px-4 inline-flex items-center gap-2 rounded-md border text-sm font-bold ${
+                      activeView === id
+                        ? 'bg-gray-900 border-gray-900 text-white'
+                        : 'bg-white border-gray-300 text-gray-700 hover:bg-gray-100'
+                    }`}
+                  >
+                    <Icon size={17} aria-hidden="true" />
+                    {label}
+                  </button>
+                ))}
+              </div>
+              <span className="text-sm font-semibold text-gray-500 whitespace-nowrap">
+                {viewTotal > viewCount && !search && !pasta
+                ? `Le ${viewCount} più scritte su ${viewTotal.toLocaleString('it-IT')}`
+                : `${viewCount} voci`}
+              </span>
+            </div>
+
+            <div className="mt-5 flex flex-col md:flex-row md:items-end gap-3">
+              <label className="block flex-1">
+                <span className="block text-xs font-bold text-gray-600 uppercase mb-1.5">Cerca</span>
+                <div className="relative">
+                  <Search
+                    size={18}
+                    className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="search"
+                    value={search}
+                    onChange={(event) => setSearch(event.target.value)}
+                    className="input-touch w-full pl-10"
+                  />
+                </div>
+              </label>
+              <label className="block md:w-64">
+                <span className="block text-xs font-bold text-gray-600 uppercase mb-1.5">Pasta</span>
+                <select
+                  value={pasta}
+                  onChange={(event) => setPasta(event.target.value)}
+                  className="input-touch w-full"
+                >
+                  <option value="">Tutte le paste</option>
+                  {pastaOptions.map(sigla => (
+                    <option key={sigla} value={sigla}>{sigla}</option>
+                  ))}
+                </select>
+              </label>
+            </div>
+
+            <section className="mt-3 bg-white border border-gray-300 rounded-md overflow-hidden">
+              {loading ? (
+                <div className="min-h-[280px] flex items-center justify-center">
+                  <RefreshCw size={26} className="animate-spin text-gray-500" aria-label="Caricamento" />
+                </div>
+              ) : !activeViewHasContent ? (
+                <div className="min-h-[240px] flex flex-col items-center justify-center text-center px-6">
+                  <CalendarDays size={30} className="text-gray-400" aria-hidden="true" />
+                  <p className="mt-3 font-semibold text-gray-700">{emptyLabel}</p>
+                </div>
+              ) : (
+                <>
+                  {activeView === 'learning' && renderLearning()}
+                  {activeView === 'signals' && renderSignals()}
+                  {activeView === 'unknown' && renderUnknowns()}
+                  {activeView === 'raw' && renderRaw()}
+                  {activeView === 'groups' && renderGroups()}
+                </>
+              )}
+            </section>
+
+            <div className="mt-4 text-xs text-gray-500 flex flex-wrap items-center justify-between gap-3">
+              <span>
+                Parser v{data?.parser_version || 1} / regole v{data?.ruleset_version || 1}
+                {' / '}apprendimento v{learning.version || 1}
+              </span>
+              <span>
+                Gruppi pager v{grouping.rule_version || 1} / ricostruzioni non autoritative
+              </span>
+            </div>
+          </>
+        )}
       </main>
     </div>
   );

@@ -22,12 +22,10 @@ describe('filterPastaAnnotations', () => {
     {
       annotation: 'NO PEPE',
       pasta_counts: { CARB: 4, AMAT: 1 },
-      raw_variants: [{ value: 'No pepe', count: 5 }],
     },
     {
       annotation: 'ASPORTO',
       pasta_counts: { AMAT: 3 },
-      raw_variants: [],
     },
   ];
 

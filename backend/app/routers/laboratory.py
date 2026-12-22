@@ -1,23 +1,19 @@
 import asyncio
+import json
 from datetime import date, datetime, timedelta, timezone
 from typing import Optional
 
-from fastapi import APIRouter, Depends, HTTPException, Query
+from fastapi import APIRouter, Depends, HTTPException, Query, Response
 from starlette.concurrency import run_in_threadpool
 
 from app.core.database import db
 from app.core.security import verify_token
-from app.core.time import ROME_TZ, _rome_date_bounds_utc
+from app.core.time import ROME_TZ
 from app.schemas import (
     DocumentScanAnalyzeRequest,
     DocumentScanFeedback,
     PastaAnnotationDecision,
     PastaAnnotationMeaning,
-)
-from app.services.analysis import (
-    ANALYSIS_ORDER_SOURCES,
-    _analysis_order_identity,
-    _normalize_analysis_order_doc,
 )
 from app.services.document_scanner import (
     DOCUMENT_SCANNER_VERSION,
@@ -25,9 +21,14 @@ from app.services.document_scanner import (
     load_document_scanner_catalog,
     save_document_scan_feedback,
 )
+from app.services.pasta_annotation_counts import (
+    first_order_day,
+    load_period_counts,
+    missing_count_days,
+)
+from app.services.pasta_annotation_details import build_pasta_annotation_details
 from app.services.pasta_annotation_learning import (
     PASTA_ANNOTATION_LEARNING_VERSION,
-    build_pasta_annotation_suggestions,
     delete_pasta_annotation_decision,
     load_pasta_annotation_learning,
     save_pasta_annotation_decision,
@@ -37,16 +38,11 @@ from app.services.pasta_annotation_meanings import (
     load_pasta_annotation_meanings,
     save_pasta_annotation_meaning,
 )
-from app.services.pasta_annotations import (
-    build_pasta_annotation_stats,
-    merge_pasta_annotation_stats,
-)
-from app.services.report import _get_pasta_dict_for, _pasta_dict_from_snapshot
+from app.services.pasta_annotation_numbers import build_pasta_annotation_numbers
 
 
 router = APIRouter()
 MAX_LAB_RANGE_DAYS = 366
-LAB_ANNOTATION_CHUNK_DAYS = 7
 _PASTA_ANNOTATIONS_REQUEST_LOCK = asyncio.Lock()
 
 
@@ -136,6 +132,79 @@ async def confirm_document_scanner_feedback(
         raise HTTPException(status_code=400, detail=str(exc)) from exc
 
 
+def _closed_period(
+    start_date: Optional[str],
+    end_date: Optional[str],
+) -> tuple[date, date]:
+    """Days are prepared at night: the latest one available is yesterday."""
+    yesterday = datetime.now(ROME_TZ).date() - timedelta(days=1)
+    selected_end = min(
+        _parse_lab_date(end_date, default=yesterday, field="end_date"),
+        yesterday,
+    )
+    selected_start = _parse_lab_date(
+        start_date,
+        default=selected_end - timedelta(days=29),
+        field="start_date",
+    )
+    if selected_start > yesterday:
+        raise HTTPException(status_code=400, detail="I numeri arrivano fino a ieri")
+    if selected_start > selected_end:
+        raise HTTPException(status_code=400, detail="Intervallo date non valido")
+    if (selected_end - selected_start).days + 1 > MAX_LAB_RANGE_DAYS:
+        raise HTTPException(
+            status_code=400,
+            detail=f"Intervallo massimo: {MAX_LAB_RANGE_DAYS} giorni",
+        )
+    return selected_start, selected_end
+
+
+async def _restaurant_locations(restaurant_id: Optional[str]) -> dict[str, str]:
+    restaurants = await db.restaurants.find(
+        {"role": "restaurant"},
+        {"_id": 0, "id": 1, "location": 1, "username": 1},
+    ).to_list(200)
+    locations_by_id = {
+        item["id"]: item.get("location") or item.get("username") or item["id"]
+        for item in restaurants
+        if item.get("id")
+    }
+    if restaurant_id and restaurant_id not in locations_by_id:
+        raise HTTPException(status_code=404, detail="Locale non trovato")
+    return locations_by_id
+
+
+async def _missing_days(
+    first_day: Optional[date],
+    start: date,
+    end: date,
+) -> int:
+    if first_day is None:
+        return 0
+    return len(await missing_count_days(db, max(start, first_day), end))
+
+
+def _period_payload(start: date, end: date, locations_by_id: dict) -> dict:
+    return {
+        "period": {"start_date": start.isoformat(), "end_date": end.isoformat()},
+        "restaurants": sorted(
+            (
+                {"id": item_id, "location": location}
+                for item_id, location in locations_by_id.items()
+            ),
+            key=lambda item: item["location"].lower(),
+        ),
+    }
+
+
+def _encode_json(payload: dict) -> bytes:
+    return json.dumps(
+        payload,
+        ensure_ascii=False,
+        default=lambda value: value.isoformat(),
+    ).encode("utf-8")
+
+
 @router.get("/lab/pasta-annotations")
 async def get_pasta_annotations_lab(
     start_date: Optional[str] = Query(default=None),
@@ -144,195 +213,94 @@ async def get_pasta_annotations_lab(
     token_data: dict = Depends(verify_token),
     _request_slot: None = Depends(_reserve_pasta_annotations_request),
 ):
+    """Simone only. Reads the counts prepared at night, never the orders."""
     _require_simone_laboratory(token_data)
+    start, end = _closed_period(start_date, end_date)
+    locations_by_id = await _restaurant_locations(restaurant_id)
+    first_day = await first_order_day(db, list(locations_by_id))
+    missing_days = await _missing_days(first_day, start, end)
     learning_state = await load_pasta_annotation_learning(db)
     meaning_state = await load_pasta_annotation_meanings(db)
-    vocabulary_payload = {
-        "taught_meanings": meaning_state["taught_meanings"],
-        "meaning_catalog": meaning_state["meaning_catalog"],
-    }
+    counts = await load_period_counts(db, start, end, with_groups=True)
 
-    today = datetime.now(ROME_TZ).date()
-    selected_end = _parse_lab_date(end_date, default=today, field="end_date")
-    selected_start = _parse_lab_date(
-        start_date,
-        default=selected_end - timedelta(days=29),
-        field="start_date",
-    )
-    if selected_start > selected_end:
-        raise HTTPException(status_code=400, detail="Intervallo date non valido")
-    if (selected_end - selected_start).days + 1 > MAX_LAB_RANGE_DAYS:
-        raise HTTPException(
-            status_code=400,
-            detail=f"Intervallo massimo: {MAX_LAB_RANGE_DAYS} giorni",
-        )
-
-    all_restaurants = await db.restaurants.find(
-        {"role": "restaurant"},
-        {"_id": 0, "id": 1, "location": 1, "username": 1},
-    ).to_list(200)
-    restaurants_by_id = {
-        item["id"]: item for item in all_restaurants if item.get("id")
-    }
-    if restaurant_id and restaurant_id not in restaurants_by_id:
-        raise HTTPException(status_code=404, detail="Locale non trovato")
-    restaurants = (
-        [restaurants_by_id[restaurant_id]]
-        if restaurant_id
-        else all_restaurants
-    )
-
-    restaurant_ids = [item["id"] for item in restaurants if item.get("id")]
-    all_locations_by_id = {
-        item["id"]: item.get("location") or item.get("username") or item["id"]
-        for item in all_restaurants
-        if item.get("id")
-    }
-    locations_by_id = {
-        item["id"]: item.get("location") or item.get("username") or item["id"]
-        for item in restaurants
-        if item.get("id")
-    }
-    restaurants_payload = sorted(
-        [
-            {"id": item["id"], "location": all_locations_by_id[item["id"]]}
-            for item in all_restaurants
-            if item.get("id")
-        ],
-        key=lambda item: item["location"].lower(),
-    )
-
-    if not restaurant_ids:
-        empty = build_pasta_annotation_stats(
-            [],
-            dictionaries_by_key={},
-            fallback_dictionaries={},
-            locations_by_id={},
+    def build_response() -> bytes:
+        details = build_pasta_annotation_details(
+            counts,
+            locations_by_id=locations_by_id,
+            restaurant_id=restaurant_id,
             target_aliases=learning_state["alias_map"],
-        )
-        return {
-            **empty,
-            "period": {
-                "start_date": selected_start.isoformat(),
-                "end_date": selected_end.isoformat(),
+            phrase_meanings=meaning_state["phrase_meanings"],
+            dismissed_pair_keys={
+                item.get("pair_key")
+                for item in learning_state["dismissed_pairs"]
+                if item.get("pair_key")
             },
-            "restaurants": [],
-            "generated_at_utc": datetime.now(timezone.utc).isoformat(),
-            "data_scope": "read_only_operational_history",
-            "learning": {
-                "version": PASTA_ANNOTATION_LEARNING_VERSION,
-                "suggestions": [],
-                "confirmed_aliases": learning_state["confirmed_aliases"],
-                "dismissed_pairs": learning_state["dismissed_pairs"],
-                **vocabulary_payload,
-            },
-        }
-
-    start_key = selected_start.isoformat()
-    end_key = selected_end.isoformat()
-    dictionaries_by_key = {}
-    cash_cursor = db.cash_daily_counts.find(
-        {
-            "restaurant_id": {"$in": restaurant_ids},
-            "date_rome": {"$gte": start_key, "$lte": end_key},
-        },
-        {"_id": 0, "restaurant_id": 1, "date_rome": 1, "pasta_dict_snapshot": 1},
-    )
-    async for cash_doc in cash_cursor:
-        snapshot = _pasta_dict_from_snapshot(cash_doc.get("pasta_dict_snapshot"))
-        if snapshot:
-            dictionaries_by_key[(
-                cash_doc.get("restaurant_id"),
-                cash_doc.get("date_rome"),
-            )] = snapshot
-
-    fallback_dictionaries = {}
-    for rid in restaurant_ids:
-        fallback_dictionaries[rid] = await _get_pasta_dict_for(rid)
-
-    projection = {
-        "_id": 0,
-        "id": 1,
-        "restaurant_id": 1,
-        "created_at": 1,
-        "order_number": 1,
-        "description": 1,
-    }
-    batch_results = []
-    chunk_end = selected_end
-    while chunk_end >= selected_start:
-        chunk_start = max(
-            selected_start,
-            chunk_end - timedelta(days=LAB_ANNOTATION_CHUNK_DAYS - 1),
         )
-        chunk_start_utc, _ = _rome_date_bounds_utc(chunk_start.isoformat())
-        _, chunk_end_utc = _rome_date_bounds_utc(chunk_end.isoformat())
-        canonical_orders = {}
-        for collection_name, timestamp_field in ANALYSIS_ORDER_SOURCES:
-            cursor = db[collection_name].find(
-                {
-                    "restaurant_id": {"$in": restaurant_ids},
-                    timestamp_field: {
-                        "$gte": chunk_start_utc,
-                        "$lt": chunk_end_utc,
-                    },
+        suggestions = details.pop("suggestions")
+        return _encode_json(
+            {
+                **details,
+                **_period_payload(start, end, locations_by_id),
+                "missing_days": missing_days,
+                "generated_at_utc": datetime.now(timezone.utc),
+                "data_scope": "read_only_daily_counts",
+                "learning": {
+                    "version": PASTA_ANNOTATION_LEARNING_VERSION,
+                    "suggestions": suggestions,
+                    "confirmed_aliases": learning_state["confirmed_aliases"],
+                    "dismissed_pairs": learning_state["dismissed_pairs"],
+                    "taught_meanings": meaning_state["taught_meanings"],
+                    "meaning_catalog": meaning_state["meaning_catalog"],
                 },
-                projection,
-            )
-            async for raw_doc in cursor:
-                normalized = _normalize_analysis_order_doc(
-                    raw_doc,
-                    timestamp_field,
-                )
-                if normalized:
-                    canonical_orders.setdefault(
-                        _analysis_order_identity(normalized),
-                        normalized,
-                    )
-
-        batch_results.append(
-            await run_in_threadpool(
-                build_pasta_annotation_stats,
-                canonical_orders.values(),
-                dictionaries_by_key=dictionaries_by_key,
-                fallback_dictionaries=fallback_dictionaries,
-                locations_by_id=locations_by_id,
-                target_aliases=learning_state["alias_map"],
-                phrase_meanings=meaning_state["phrase_meanings"],
-                max_raw_variants=None,
-            )
+            }
         )
-        chunk_end = chunk_start - timedelta(days=1)
 
-    result = await run_in_threadpool(
-        merge_pasta_annotation_stats,
-        batch_results,
+    # Encoding a big answer on the event loop would stop every other request.
+    return Response(
+        content=await run_in_threadpool(build_response),
+        media_type="application/json",
     )
-    suggestions = await run_in_threadpool(
-        build_pasta_annotation_suggestions,
-        result["signals"],
-        dismissed_pair_keys={
-            item.get("pair_key")
-            for item in learning_state["dismissed_pairs"]
-            if item.get("pair_key")
-        },
+
+
+@router.get("/lab/pasta-annotations/numbers")
+async def get_pasta_annotation_numbers(
+    start_date: Optional[str] = Query(default=None),
+    end_date: Optional[str] = Query(default=None),
+    restaurant_id: Optional[str] = Query(default=None),
+    token_data: dict = Depends(verify_token),
+):
+    """Simone only. Reads the counts prepared at night, never the orders."""
+    _require_simone_laboratory(token_data)
+    start, end = _closed_period(start_date, end_date)
+    locations_by_id = await _restaurant_locations(restaurant_id)
+    previous_end = start - timedelta(days=1)
+    previous_start = start - (end - start) - timedelta(days=1)
+    first_day = await first_order_day(db, list(locations_by_id))
+    missing_days = await _missing_days(first_day, start, end)
+    current = await load_period_counts(db, start, end)
+    previous = None
+    # A half covered period would make every comparison look like growth.
+    if (
+        first_day
+        and first_day <= previous_start
+        and not await _missing_days(first_day, previous_start, previous_end)
+    ):
+        previous = await load_period_counts(db, previous_start, previous_end)
+    learning_state = await load_pasta_annotation_learning(db)
+    meaning_state = await load_pasta_annotation_meanings(db)
+    numbers = await run_in_threadpool(
+        build_pasta_annotation_numbers,
+        current,
+        previous,
+        locations_by_id=locations_by_id,
+        restaurant_id=restaurant_id,
+        target_aliases=learning_state["alias_map"],
+        phrase_meanings=meaning_state["phrase_meanings"],
     )
     return {
-        **result,
-        "period": {
-            "start_date": selected_start.isoformat(),
-            "end_date": selected_end.isoformat(),
-        },
-        "restaurants": restaurants_payload,
-        "generated_at_utc": datetime.now(timezone.utc).isoformat(),
-        "data_scope": "read_only_operational_history",
-        "learning": {
-            "version": PASTA_ANNOTATION_LEARNING_VERSION,
-            "suggestions": suggestions,
-            "confirmed_aliases": learning_state["confirmed_aliases"],
-            "dismissed_pairs": learning_state["dismissed_pairs"],
-            **vocabulary_payload,
-        },
+        **numbers,
+        **_period_payload(start, end, locations_by_id),
+        "missing_days": missing_days,
     }
 
 

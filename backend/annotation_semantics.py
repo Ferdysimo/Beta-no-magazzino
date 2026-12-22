@@ -991,6 +991,7 @@ def reconstruct_probable_pager_groups(
     observations: Iterable[dict],
     *,
     max_examples: int = 8,
+    include_note_sets: bool = False,
 ) -> dict:
     eligible = []
     invalid_timestamp_count = 0
@@ -1058,6 +1059,7 @@ def reconstruct_probable_pager_groups(
         groups.append(current)
 
     signal_group_counts = Counter()
+    note_sets = Counter()
     confidence_counts = Counter()
     examples = []
     multi_rows = 0
@@ -1086,6 +1088,12 @@ def reconstruct_probable_pager_groups(
             for signal in (item.get("annotation") or {}).get("signals") or []
         }
         signal_group_counts.update(group_signal_keys)
+        if include_note_sets:
+            notes = {
+                (item.get("annotation") or {}).get("annotation_normalized")
+                for item in group
+            }
+            note_sets[tuple(sorted(note for note in notes if note))] += 1
 
         if len(group) > 1 and max_examples > 0:
             first = group[0]
@@ -1143,4 +1151,5 @@ def reconstruct_probable_pager_groups(
         "confidence_counts": dict(sorted(confidence_counts.items())),
         "signal_group_counts": dict(sorted(signal_group_counts.items())),
         "examples": examples,
+        **({"note_sets": note_sets} if include_note_sets else {}),
     }

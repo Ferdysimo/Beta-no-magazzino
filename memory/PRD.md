@@ -641,9 +641,24 @@ esperimenti isolati dalla logica operativa. Una prova non puo modificare ordini,
 Report, magazzino o documenti reali senza una successiva implementazione
 esplicitamente approvata e testata.
 
-L'Osservatorio annotazioni paste legge ordini validi attivi e archiviati e usa
-lo stesso riconoscitore rigido di Report e Analisi. Righe manuali, errate o `XL`
-restano escluse come nel comportamento operativo. Il parser semantico v4 separa:
+La pagina Annotazioni paste e una pagina di statistiche con tre schede:
+
+- `Numeri`, quella di apertura: paste, asporto, consegne e aggiunte con confronto
+  sul periodo precedente di pari durata; confronto tra locali (paste, asporto,
+  consegne); classifiche di consegne, formati, aggiunte e richieste; per ogni
+  pasta le richieste principali, l'asporto e gli `XL`;
+- `Insegna le sigle`: Da interpretare e Da confermare;
+- `Dettaglio`: Tutte le sigle, Frasi complete e Probabili comande.
+
+Solo in questa pagina, per scelta del titolare, si contano anche le paste `XL` e
+quelle scritte con lettere ripetute (`CAAARB`) o due lettere vicine invertite
+(`CABR`), se corrispondono a una sola sigla del listino. Ogni altra riga che non
+inizia con una pasta del listino resta fuori e il suo numero e dichiarato. Report
+e Analisi mantengono il riconoscitore rigido: i totali possono quindi differire e
+la pagina lo spiega. Una pasta con `TA` e una piattaforma conta solo tra le
+consegne, cosi asporto e consegne si possono sommare.
+
+Il parser semantico v4 separa:
 
 - testo sorgente, sempre conservato;
 - testo utile senza numeri;
@@ -665,24 +680,30 @@ restano escluse come nel comportamento operativo. Il parser semantico v4 separa:
 In `Da interpretare` Simone puo insegnare qualunque parola o espressione fino a
 sei parole, collegandola a un significato esistente o creandone uno nuovo in una
 famiglia. L'insegnamento vale anche per il passato, si puo annullare e non puo
-sostituire una regola fissa. Per non ripetere l'analisi a ogni parola, i numeri
-si ricalcolano quando Simone preme Aggiorna.
+sostituire una regola fissa. La scheda Numeri si aggiorna da sola; le liste delle
+altre schede si ricalcolano quando Simone preme Aggiorna.
 
-La pagina separa Da confermare, Segnali, Da interpretare, Frasi complete e
-Probabili comande. I Segnali espongono le varianti effettivamente scritte sotto
+Tutte le sigle espone le varianti effettivamente scritte sotto
 il concetto canonico. La similarita testuale viene usata soltanto per proporre
 a Simone coppie osservate nello stesso contesto semantico; non produce mai una
 fusione automatica. Simone puo confermare `Uguali`, registrare `Diverse` per non
 ricevere nuovamente la proposta, oppure annullare entrambe le decisioni.
 Un alias confermato viene applicato retroattivamente alle statistiche del
 periodo senza modificare le descrizioni originali.
-Per proteggere i flussi operativi senza ridurre il valore statistico, una sola
-analisi annotazioni puo essere eseguita per processo e qualunque intervallo
-valido fino a 366 giorni viene elaborato in blocchi di 7 giorni. Ogni blocco
-deduplica e classifica i propri ordini, poi libera i documenti sorgente; i
-conteggi vengono fusi senza approssimazioni e gli esempi restano limitati e
-recenti. Non esiste un tetto al numero complessivo di ordini del range. Le
-modifiche ai filtri restano in bozza finche Simone non preme Aggiorna.
+La pagina deve poter restare aperta durante il servizio senza rallentare la
+Cassa. Per questo non legge mai gli ordini: ogni notte alle 03:30 (Roma) vengono
+preparati i conteggi del giorno chiuso in `lab_pasta_annotation_daily_counts`,
+cioe quante volte ogni pasta e stata scritta con ogni nota. Le date arrivano fino
+a ieri. All'avvio il backend recupera i giorni mancanti fino a 732 giorni, uno al
+secondo e dal piu recente; finche mancano giorni la pagina lo dichiara. Gli
+ultimi tre giorni vengono ripreparati ogni notte. I conteggi salvano le note come
+sono scritte e non il loro significato: vocabolario e decisioni di Simone si
+applicano in lettura e valgono subito anche per il passato. Se cambia il
+riconoscimento delle paste va alzata `PASTA_ANNOTATION_COUNTS_VERSION`.
+L'intervallo massimo resta 366 giorni. Il confronto compare solo se il periodo
+precedente e coperto per intero. Insegna e Dettaglio elencano al massimo le 200
+voci piu scritte e dichiarano quante sono in tutto. Le modifiche ai filtri
+restano in bozza finche Simone non preme Aggiorna.
 Espone sia il numero di paste coinvolte sia, quando esiste un pager affidabile,
 il numero di comande ricostruite. Una comanda probabile richiede stesso locale,
 giornata e pager, massimo 90 secondi tra righe adiacenti e numeri ordine distanti
@@ -691,7 +712,8 @@ al massimo 8. La ricostruzione e dichiarata non autoritativa.
 Lo storico operativo resta in sola lettura: il Laboratorio non salva o modifica
 ordini. Le sole scritture avvengono nelle collection isolate
 `lab_pasta_annotation_aliases`, `lab_pasta_annotation_dismissals` e
-`lab_pasta_annotation_meanings`, con autore e data. Le route GET, POST e DELETE restano riservate esclusivamente a
+`lab_pasta_annotation_meanings`, con autore e data, e nei conteggi giornalieri
+`lab_pasta_annotation_daily_counts`, che si possono sempre ricostruire. Le route GET, POST e DELETE restano riservate esclusivamente a
 Simone. Quando la Memoria operativa viene attivata, alias confermati e parser
 condiviso vengono raccolti come configurazioni versionate; fatti e snapshot
 mantengono il raw necessario a ricalcolare regole future. Le parole insegnate in

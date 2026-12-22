@@ -9,16 +9,47 @@ from app.routers.laboratory import (
     _reserve_pasta_annotations_request,
 )
 from app.bootstrap import app
+from app.services.pasta_annotation_counts import PeriodCounts, count_day_orders
+from app.services.pasta_annotation_details import build_pasta_annotation_details
 from app.services.pasta_annotations import (
     PASTA_ANNOTATION_PARSER_VERSION,
-    build_pasta_annotation_stats,
     clean_pasta_annotation_text,
     extract_pasta_annotation,
-    merge_pasta_annotation_stats,
     normalize_pasta_annotation,
 )
 
 PASTA_DICT = {"CARB": 8, "AMAT": 8}
+
+
+def _details(
+    docs,
+    *,
+    dictionaries_by_key,
+    fallback_dictionaries,
+    locations_by_id,
+    **options,
+):
+    """Same path as production: one prepared day at a time, then the reading."""
+    days = {}
+    for doc in docs:
+        days.setdefault(doc["date_rome"], []).append(doc)
+    counts = PeriodCounts()
+    for day, orders in sorted(days.items()):
+        dictionaries = {
+            restaurant_id: dictionaries_by_key.get((restaurant_id, day), current)
+            for restaurant_id, current in fallback_dictionaries.items()
+        }
+        counts.add(
+            [
+                {
+                    "date_rome": day,
+                    "restaurants": count_day_orders(orders, dictionaries),
+                }
+            ]
+        )
+    return build_pasta_annotation_details(
+        counts, locations_by_id=locations_by_id, **options
+    )
 
 
 def test_annotation_requests_do_not_run_concurrently():
@@ -79,9 +110,9 @@ def test_extracts_only_annotations_from_pastas_recognized_by_current_parser():
 @pytest.mark.parametrize(
     "description",
     [
-        "CARBB NO PEPE",
+        "CARBX NO PEPE",
         "PIETRO CARB",
-        "CARB XL",
+        "XL",
         "SCONOSCIUTA",
     ],
 )
@@ -176,7 +207,7 @@ def test_numeric_pager_only_orders_are_not_counted_as_annotations():
         ]
     )
 
-    result = build_pasta_annotation_stats(
+    result = _details(
         docs,
         dictionaries_by_key={},
         fallback_dictionaries={"rest-a": PASTA_DICT},
@@ -192,7 +223,7 @@ def test_numeric_pager_only_orders_are_not_counted_as_annotations():
     ]
 
 
-def test_build_stats_groups_annotations_and_keeps_raw_examples():
+def test_build_stats_groups_annotations_and_keeps_examples():
     docs = [
         {
             "id": "1",
@@ -224,10 +255,10 @@ def test_build_stats_groups_annotations_and_keeps_raw_examples():
             "date_rome": "2026-07-19",
             "created_at": "2026-07-19T13:00:00+00:00",
             "order_number": 4,
-            "description": "CARBB NO PEPE",
+            "description": "CARBX NO PEPE",
         },
     ]
-    result = build_pasta_annotation_stats(
+    result = _details(
         docs,
         dictionaries_by_key={},
         fallback_dictionaries={"rest-a": PASTA_DICT, "rest-b": PASTA_DICT},
@@ -261,10 +292,13 @@ def test_build_stats_groups_annotations_and_keeps_raw_examples():
         "AMAT": {"Flaminio": 1},
         "CARB": {"Flaminio": 1},
     }
-    assert {item["annotation_raw"] for item in annotation["examples"]} == {
-        "NO PEPE",
-        "no pepe",
-    }
+    assert [
+        (item["pasta_sigla"], item["location"], item["business_date"])
+        for item in annotation["examples"]
+    ] == [
+        ("CARB", "Flaminio", "2026-07-19"),
+        ("AMAT", "Flaminio", "2026-07-19"),
+    ]
     assert result["signals"][0]["code"] == "without:pepe"
     assert result["signals"][0]["count"] == 2
     assert result["summary"]["fully_classified_orders"] == 2
@@ -298,7 +332,7 @@ def test_build_stats_merges_confirmed_aliases_and_keeps_written_variants():
         },
     ]
 
-    result = build_pasta_annotation_stats(
+    result = _details(
         docs,
         dictionaries_by_key={},
         fallback_dictionaries={"rest-a": PASTA_DICT, "rest-b": PASTA_DICT},
@@ -346,7 +380,7 @@ def test_build_stats_applies_a_learned_alias_retroactively():
         },
     ]
 
-    result = build_pasta_annotation_stats(
+    result = _details(
         docs,
         dictionaries_by_key={},
         fallback_dictionaries={"rest-a": PASTA_DICT},
@@ -376,7 +410,7 @@ def test_historical_dictionary_takes_precedence_over_current_dictionary():
             "description": "OLD NO SALE",
         }
     ]
-    result = build_pasta_annotation_stats(
+    result = _details(
         docs,
         dictionaries_by_key={("rest-a", "2026-07-19"): {"OLD": 7}},
         fallback_dictionaries={"rest-a": {"NEW": 9}},
@@ -430,7 +464,7 @@ def test_two_month_multi_location_simulation_keeps_portions_and_groups_distinct(
         "rest-b": "Grazie",
         "rest-c": "Largo di Brazza",
     }
-    result = build_pasta_annotation_stats(
+    result = _details(
         docs,
         dictionaries_by_key={},
         fallback_dictionaries=fallback_dictionaries,
@@ -448,46 +482,21 @@ def test_two_month_multi_location_simulation_keeps_portions_and_groups_distinct(
     assert signals["preparation_request:without:pepe"]["count"] == 3600
     assert result["unknown_fragments"][0]["fragment"] == "T"
     assert result["unknown_fragments"][0]["count"] == 3600
+    assert len(result["grouping"]["examples"]) == 30
+    assert result["grouping"]["examples"][0]["business_date"] == "2026-03-01"
 
-    dates = sorted({doc["date_rome"] for doc in docs}, reverse=True)
-    batch_results = []
-    for index in range(0, len(dates), 7):
-        batch_dates = set(dates[index : index + 7])
-        batch_results.append(
-            build_pasta_annotation_stats(
-                [
-                    doc
-                    for doc in docs
-                    if doc["date_rome"] in batch_dates
-                ],
-                dictionaries_by_key={},
-                fallback_dictionaries=fallback_dictionaries,
-                locations_by_id=locations_by_id,
-                max_raw_variants=None,
-            )
-        )
-
-    merged = merge_pasta_annotation_stats(batch_results)
-    merged_without_group_examples = {
-        **merged,
-        "grouping": {
-            key: value
-            for key, value in merged["grouping"].items()
-            if key != "examples"
-        },
+    only_grazie = _details(
+        docs,
+        dictionaries_by_key={},
+        fallback_dictionaries=fallback_dictionaries,
+        locations_by_id=locations_by_id,
+        restaurant_id="rest-b",
+    )
+    assert only_grazie["summary"]["recognized_orders"] == 3600
+    assert only_grazie["grouping"]["reconstructed_group_count"] == 1200
+    assert {item["location"] for item in only_grazie["grouping"]["examples"]} == {
+        "Grazie"
     }
-    result_without_group_examples = {
-        **result,
-        "grouping": {
-            key: value
-            for key, value in result["grouping"].items()
-            if key != "examples"
-        },
-    }
-
-    assert merged_without_group_examples == result_without_group_examples
-    assert len(merged["grouping"]["examples"]) == 30
-    assert merged["grouping"]["examples"][0]["business_date"] == "2026-03-01"
 
 
 @pytest.mark.parametrize(
