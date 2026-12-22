@@ -20,6 +20,41 @@ Principio non negoziabile:
 
 > La Memoria puo fallire senza trascinare con se l'applicazione.
 
+## 0. Percorso guidato
+
+`scripts/memory_activation.py` esegue i passi delle sezioni 4 e 6-12 e si ferma da
+solo se un controllo non passa. Le sezioni successive restano il riferimento per
+capire cosa fa o per procedere a mano.
+
+Prima di iniziare:
+
+- copiare database e foto fuori dal server e provare a ripristinare il database
+  altrove; senza un ripristino riuscito non si va avanti;
+- aggiornare il codice (sezione 5);
+- la password del database si mette solo tra le 22:15 e le 23:40 oppure dalle 00:20
+  alle 8, a Report compilati: lo script rifiuta gli altri orari.
+
+```bash
+cd /opt/pastasciutta
+sudo backend/venv/bin/python scripts/memory_activation.py prepara
+sudo backend/venv/bin/python scripts/memory_activation.py password
+sudo backend/venv/bin/python scripts/memory_activation.py memoria
+sudo backend/venv/bin/python scripts/memory_activation.py storico
+sudo backend/venv/bin/python scripts/memory_activation.py stato
+sudo backend/venv/bin/python scripts/memory_activation.py avvia
+```
+
+Un comando alla volta, leggendo l'esito. `password` torna da solo alla
+configurazione precedente se l'app o MongoDB non ripartono; `annulla` fa la stessa
+cosa a mano. `storico` lavora in sottofondo e continua anche se cade la connessione.
+Le password sono casuali e stanno soltanto in `/root/pastasciutta-mongo.json`,
+leggibile da root: non copiarle in chat, nella repository o nei log.
+
+Password e Memoria nella stessa sera sono una deroga alla regola delle 48 ore tra
+una fase e l'altra di `memory/security/P1_SECURITY_RUNBOOK.md`: serve l'ok esplicito
+del titolare. L'avvio automatico col server (sezione 14) si abilita comunque solo
+dopo 24-48 ore di osservazione.
+
 ## 1. Istruzioni per il Codex che assiste
 
 Prima di eseguire comandi:

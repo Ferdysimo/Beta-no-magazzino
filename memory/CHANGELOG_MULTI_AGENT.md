@@ -178,6 +178,15 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 ## 📋 LOG MODIFICHE / CHANGE LOG
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
+### [2026-12-22 13:25 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
+**Tipo**: sicurezza | memoria operativa | script VPS | documentazione
+**File toccati**:
+- `scripts/memory_activation.py` (nuovo), `backend/tests/test_memory_activation_script.py` (nuovo)
+- `memory/operational-memory/MEMORY_VPS_ROLLOUT_RUNBOOK.md`, `memory/CHANGELOG_MULTI_AGENT.md`
+**Descrizione**: Mettere la password a MongoDB e installare la Memoria richiedeva molti comandi a mano, con password da scrivere e nessun ritorno automatico. Lo script divide il lavoro in passi (`prepara`, `password`, `memoria`, `storico`, `avvia`, `stato`, `annulla`): copia di sicurezza, cinque utenti con il solo ruolo necessario, password casuali in un file leggibile solo da root, `MONGO_URL` cambiato senza toccare il resto del `.env`. `password` funziona solo a locali chiusi e lontano dalla mezzanotte, controlla che l'app abbia letto i locali dal database e, se qualcosa non riparte, rimette configurazione e servizi com'erano. La Memoria viene provata a vuoto prima di scrivere e si avvia solo a storico completo e senza righe scartate. Nessuna modifica all'applicazione.
+**Testato**: 17 test nuovi superati; suite backend 424 superati e 38 saltati (integrazione isolata e test che richiedono un server attivo). Prova completa su Ubuntu 22.04 locale con MongoDB 8 e Python 3.10, dati finti, systemd e app sostituiti da versioni di prova: password attivata e tolta, due guasti provocati con ritorno automatico, storico, avvio, ripristino della copia con `mongorestore`, nessuna password a schermo o nei registri. Opzioni di `systemd-run` provate a parte con systemd vero. In una prova separata l'app vera ha superato il test di integrazione isolato con un utente limitato. Non ancora eseguito sulla VPS.
+**Note per il prossimo agente**: dopo `password` le letture anonime con `mongosh` smettono di funzionare. Restano da fare backup automatico fuori dal server (l'utente `pasta_backup` esiste gia) e backend non-root, Fasi 1 e 2 del P1. Il titolare ha autorizzato il 22 dicembre 2026 password e Memoria nella stessa sera, in deroga alle 48 ore tra una fase e l'altra del P1. Deploy: `git pull`; lo script va lanciato a mano, un passo alla volta. Nessuna build, pip install o migrazione dovuta a questa voce.
+
 ### [2026-12-22 12:17 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
 **Tipo**: fix | magazzino | ordine prodotti
 **File toccati**:
