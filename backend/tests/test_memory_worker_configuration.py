@@ -1,6 +1,8 @@
 from datetime import datetime, timezone
 from decimal import Decimal
 
+import pytest
+
 from app.services.report import PASTA_PRICES_MAP
 from memory_worker.sources.configuration import (
     CONFIGURATION_STREAMS,
@@ -130,6 +132,37 @@ def test_confirmed_pasta_alias_is_collected_as_versioned_configuration():
     assert fact["quality"]["human_confirmation_required"] is True
 
 
+def test_taught_pasta_word_is_collected_as_versioned_configuration():
+    document = {
+        "id": "meaning-1",
+        "phrase_normalized": "BIC",
+        "dimension": "extra",
+        "code": "custom_bicchierino",
+        "label": "Bicchierino",
+        "created_by_username": "Simone",
+        "created_at": datetime(2026, 7, 20, 14, 12, tzinfo=timezone.utc),
+    }
+    stream = _stream("configuration_pasta_annotation_meanings")
+    source_id, timestamp, fact = normalize_configuration_record(
+        document,
+        stream,
+        captured_at=CAPTURED,
+        activation_epoch=ACTIVATION,
+    )
+
+    assert source_id == "pasta-annotation-meaning:BIC"
+    assert timestamp == datetime(2026, 7, 20, 14, 12, tzinfo=timezone.utc)
+    assert fact["label"] == "Bicchierino"
+    assert fact["confirmed_by"]["username"] == "Simone"
+    with pytest.raises(ValueError, match="famiglia"):
+        normalize_configuration_record(
+            {**document, "dimension": "inventata"},
+            stream,
+            captured_at=CAPTURED,
+            activation_epoch=ACTIVATION,
+        )
+
+
 def test_default_pasta_rule_is_versioned_and_matches_operational_backend():
     source_id, timestamp, fact, raw = default_pasta_rule(
         captured_at=CAPTURED,
@@ -200,6 +233,7 @@ def test_configuration_streams_cover_local_prices_catalog_and_suppliers():
         "pasta_dictionary",
         "beverage_price_dictionary",
         "lab_pasta_annotation_aliases",
+        "lab_pasta_annotation_meanings",
         "beverages",
         "suppliers",
     }

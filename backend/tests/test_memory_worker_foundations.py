@@ -234,6 +234,7 @@ def test_memory_contract_starts_versioned_with_expected_domains():
     assert "beverages" in SOURCE_COLLECTIONS
     assert "suppliers" in SOURCE_COLLECTIONS
     assert "lab_pasta_annotation_aliases" in SOURCE_COLLECTIONS
+    assert "lab_pasta_annotation_meanings" in SOURCE_COLLECTIONS
 
 
 def test_order_state_and_deletion_share_stable_business_identity():

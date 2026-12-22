@@ -5,9 +5,12 @@ from typing import Optional
 from zoneinfo import ZoneInfo
 
 from annotation_semantics import (
+    annotation_phrase_key,
     extract_pasta_annotation,
     normalize_annotation_target,
 )
+
+from .cycles import cycle_watermark_fields, event_scan_start
 
 ROME_TZ = ZoneInfo("Europe/Rome")
 ORDER_NORMALIZER_VERSION = 2
@@ -33,6 +36,7 @@ class OrderStream:
     cyclic_scan: bool = False
     include_pre_epoch: bool = False
     baseline_active_at_epoch: bool = False
+    restaurant_time_index: bool = False
 
 
 ORDER_STREAMS = (
@@ -53,6 +57,7 @@ ORDER_STREAMS = (
         "order_state",
         "created_at",
         cyclic_scan=True,
+        restaurant_time_index=True,
     ),
     OrderStream(
         "order_deletions_active",
@@ -129,14 +134,31 @@ def pasta_annotation_aliases_from_documents(
     return aliases
 
 
+def pasta_annotation_meanings_from_documents(
+    documents: list[dict],
+) -> dict[str, dict]:
+    meanings = {}
+    for item in documents or []:
+        phrase = annotation_phrase_key(item.get("phrase_normalized") or "")
+        meaning = {
+            field: str(item.get(field) or "").strip()
+            for field in ("dimension", "code", "label")
+        }
+        if phrase and all(meaning.values()):
+            meanings[phrase] = meaning
+    return meanings
+
+
 def _memory_annotation(
     description: str,
     target_aliases: Optional[dict[str, str]] = None,
+    phrase_meanings: Optional[dict[str, dict]] = None,
 ) -> Optional[dict]:
     return extract_pasta_annotation(
         description,
         DEFAULT_MEMORY_PASTA_CODES,
         target_aliases=target_aliases,
+        phrase_meanings=phrase_meanings,
     )
 
 
@@ -147,6 +169,7 @@ def normalize_order_record(
     captured_at: datetime,
     activation_epoch: datetime,
     target_aliases: Optional[dict[str, str]] = None,
+    phrase_meanings: Optional[dict[str, dict]] = None,
 ) -> tuple[str, datetime, dict]:
     restaurant_id = str(document.get("restaurant_id") or "").strip()
     if not restaurant_id:
@@ -186,6 +209,7 @@ def normalize_order_record(
             "pasta_annotation": _memory_annotation(
                 description,
                 target_aliases,
+                phrase_meanings,
             ),
             "annotation_quality": {
                 "dictionary_source": "worker_default_codes",
@@ -236,6 +260,7 @@ def normalize_order_record(
             "pasta_annotation": _memory_annotation(
                 description,
                 target_aliases,
+                phrase_meanings,
             ),
             "quality": {"original_order_id_available": False},
         }
@@ -267,10 +292,12 @@ def normalize_order_record(
             "old_pasta_annotation": _memory_annotation(
                 old_description,
                 target_aliases,
+                phrase_meanings,
             ),
             "new_pasta_annotation": _memory_annotation(
                 new_description,
                 target_aliases,
+                phrase_meanings,
             ),
             "quality": {
                 "original_created_at_available": False,
@@ -291,6 +318,7 @@ async def collect_order_stream(
     batch_size: int,
     captured_at: Optional[datetime] = None,
     target_aliases: Optional[dict[str, str]] = None,
+    phrase_meanings: Optional[dict[str, dict]] = None,
 ) -> dict:
     captured = (captured_at or datetime.now(timezone.utc)).astimezone(timezone.utc)
     activation_epoch = epoch["activated_at"].astimezone(timezone.utc)
@@ -302,7 +330,13 @@ async def collect_order_stream(
         if cursor_after_id:
             query["id"] = {"$gt": cursor_after_id}
         if not stream.include_pre_epoch:
-            query[stream.timestamp_field] = {"$gte": activation_epoch.isoformat()}
+            query[stream.timestamp_field] = {
+                "$gte": event_scan_start(watermark, activation_epoch).isoformat()
+            }
+        if stream.restaurant_time_index:
+            # Vero per ogni comanda con un locale: fa usare a Mongo l'indice
+            # locale + data invece di scorrere tutto l'archivio.
+            query["restaurant_id"] = {"$gt": ""}
         documents = await source.find_batch(
             stream.collection,
             query,
@@ -347,6 +381,7 @@ async def collect_order_stream(
                 captured_at=captured,
                 activation_epoch=activation_epoch,
                 target_aliases=target_aliases,
+                phrase_meanings=phrase_meanings,
             )
             result = await store.save_order_version(
                 epoch_id=epoch["id"],
@@ -377,8 +412,11 @@ async def collect_order_stream(
         next_cursor = "" if cycle_complete else str(documents[-1].get("id") or "")
         watermark_fields = {
             "cursor_after_id": next_cursor,
-            "cycle_complete": cycle_complete,
-            "cycle_completed_at": captured if cycle_complete else None,
+            **cycle_watermark_fields(
+                watermark,
+                cycle_complete=cycle_complete,
+                captured_at=captured,
+            ),
         }
     else:
         watermark_fields = {}

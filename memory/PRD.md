@@ -715,9 +715,9 @@ ordini. Le sole scritture avvengono nelle collection isolate
 `lab_pasta_annotation_meanings`, con autore e data, e nei conteggi giornalieri
 `lab_pasta_annotation_daily_counts`, che si possono sempre ricostruire. Le route GET, POST e DELETE restano riservate esclusivamente a
 Simone. Quando la Memoria operativa viene attivata, alias confermati e parser
-condiviso vengono raccolti come configurazioni versionate; fatti e snapshot
-mantengono il raw necessario a ricalcolare regole future. Le parole insegnate in
-`lab_pasta_annotation_meanings` non sono ancora raccolte dalla Memoria operativa.
+condiviso vengono raccolti come configurazioni versionate, insieme alle parole
+insegnate in `lab_pasta_annotation_meanings`; fatti e snapshot mantengono il raw
+necessario a ricalcolare regole future.
 
 Lo Scanner documenti esegue OCR italiano nel browser su fotografie di DDT,
 fatture e note di credito. La foto non viene inviata al backend e gli asset OCR

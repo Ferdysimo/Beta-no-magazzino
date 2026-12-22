@@ -369,6 +369,7 @@ sudo -u pastasciutta-memory bash -c '
   set -a
   source /etc/pastasciutta/memory.env
   set +a
+  cd /opt/pastasciutta/backend
   exec /opt/pastasciutta/backend/venv/bin/python -m memory_worker status
 '
 
@@ -376,6 +377,7 @@ sudo -u pastasciutta-memory bash -c '
   set -a
   source /etc/pastasciutta/memory.env
   set +a
+  cd /opt/pastasciutta/backend
   exec /opt/pastasciutta/backend/venv/bin/python -m memory_worker preflight
 '
 ```
@@ -513,14 +515,18 @@ sudo -u pastasciutta-memory bash -c '
       annotation_rule: db.memory_configuration_versions.countDocuments({
         fact_kind: \"memory_rule_state\",
         rule_kind: \"annotation_semantics\",
-        ruleset_version: 2
+        ruleset_version: 3
       }),
       learned_annotation_aliases: db.memory_configuration_versions.countDocuments({
         fact_kind: \"pasta_annotation_alias_state\",
         present: true
       }),
+      taught_annotation_meanings: db.memory_configuration_versions.countDocuments({
+        fact_kind: \"pasta_annotation_meaning_state\",
+        valid_to: null
+      }),
       parsed_annotations: db.memory_order_facts.countDocuments({
-        \"pasta_annotation.parser_version\": 3
+        \"pasta_annotation.parser_version\": 4
       }),
       quarantine: db.memory_quarantine.countDocuments({}),
       storage: db.stats().storageSize + db.stats().indexSize
@@ -534,9 +540,11 @@ Risultato minimo:
 - un epoch attivo;
 - watermark presenti;
 - collezioni Memoria create;
-- una regola `annotation_semantics` con `ruleset_version: 2`;
+- una regola `annotation_semantics` con `ruleset_version: 3`;
 - `learned_annotation_aliases` coerente con gli alias confermati presenti
   nell'applicazione, anche zero se Simone non ha ancora registrato decisioni;
+- `taught_annotation_meanings` uguale alle parole insegnate da Simone nella
+  pagina Annotazioni paste, anche zero;
 - `parsed_annotations` maggiore di zero appena viene acquisita almeno una pasta
   riconosciuta dopo il momento zero;
 - `quarantine` compresa e senza crescita anomala;
@@ -576,6 +584,17 @@ Controllare:
 
 Se il worker viene fermato, alla ripresa recupera dai watermark e completa una
 giornata snapshot mancante per intervallo.
+
+Una giornata e coperta quando ogni fonte ha finito un giro iniziato dopo la
+mezzanotte. Gli archivi si rileggono dagli ultimi 7 giorni in poi: con 2.500
+comande al giorno e i limiti del template un giro dura circa 6 ore. E quindi
+normale che la fotografia di ieri resti `partial` al mattino e diventi `complete`
+nella giornata. Se resta `partial` la sera, leggere `incomplete_cycles` nei gap.
+
+Spazio: in prova ogni comanda occupa circa 1,8 KB. Con 2.500 comande al giorno le
+sole comande raggiungono in circa 235 giorni il limite di 1 GB del template
+(`MEMORY_MAX_STORAGE_MB`); oltre il limite la raccolta si ferma. Controllare lo
+spazio ogni mese e alzare il limite, disco permettendo, prima di arrivarci.
 
 ## 14. Abilitazione definitiva
 

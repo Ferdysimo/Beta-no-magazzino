@@ -503,6 +503,7 @@ class MemoryMongoStore:
                 "pasta_dictionary_state",
                 "beverage_price_dictionary_state",
                 "pasta_annotation_alias_state",
+                "pasta_annotation_meaning_state",
                 "beverage_catalog_state",
                 "supplier_state",
                 "memory_rule_state",

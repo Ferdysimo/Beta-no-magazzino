@@ -405,9 +405,10 @@ devono restare distinti dal conteggio certo delle paste.
 Il modulo neutro `backend/annotation_semantics.py` non importa ne l'app ne il
 worker. Il servizio Laboratorio usa il riconoscitore operativo e delega a questo
 modulo; il worker usa lo stesso modulo senza creare una dipendenza dell'app dalla
-Memoria. Gli alias confermati vivono in `lab_pasta_annotation_aliases`; il worker
-li legge in sola lettura, li conserva come `pasta_annotation_alias_state`
-versionati e applica la versione valida nel derivato e negli snapshot. I fatti
+Memoria. Gli alias confermati vivono in `lab_pasta_annotation_aliases` e le parole
+insegnate in `lab_pasta_annotation_meanings`; il worker li legge in sola lettura,
+li conserva come `pasta_annotation_alias_state` e `pasta_annotation_meaning_state`
+versionati (una parola annullata risulta chiusa, non cancellata) e applica la versione valida nel derivato e negli snapshot. I fatti
 ordine conservano descrizione raw e derivato semantico. Gli snapshot giornalieri
 ricalcolano il derivato con dizionario e alias validi alla data, usano solo lo
 stato finale non cancellato e registrano parser, ruleset, apprendimento, regola
@@ -488,6 +489,15 @@ Regole:
 - mettere i record non interpretabili in quarantena e proseguire;
 - applicare backoff progressivo dopo gli errori;
 - non eseguire scansioni complete durante il servizio.
+
+Le fonti che contengono solo eventi e crescono per sempre (archivi di ordini,
+cancellazioni e modifiche, vendite bevande finalizzate, registro modifiche Report,
+movimenti stock) si rileggono da 7 giorni prima dell'ultimo giro completo. Dopo un
+fermo si riparte quindi dal punto giusto; un evento archiviato con oltre 7 giorni
+di ritardo non viene piu letto dall'archivio. `archived_orders` si legge tramite
+l'indice esistente locale + data. Una giornata e coperta se l'ultimo giro
+completo di ogni fonte e iniziato dopo la sua chiusura
+(`last_complete_cycle_started_at`), anche mentre e in corso il giro successivo.
 
 Se una fonte non ha timestamp affidabili, il worker usa ID, hash e una finestra
 di rilettura controllata. Non vengono creati automaticamente indici sul database

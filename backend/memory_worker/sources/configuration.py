@@ -5,10 +5,13 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Optional
 
 from annotation_semantics import (
+    ANNOTATION_MEANING_DIMENSIONS,
+    annotation_phrase_key,
     annotation_rule_manifest,
     normalize_annotation_target,
 )
 
+from .cycles import cycle_watermark_fields
 from .orders import parse_utc_datetime
 
 CONFIGURATION_NORMALIZER_VERSION = 1
@@ -99,6 +102,25 @@ CONFIGURATION_STREAMS = (
         },
     ),
     ConfigurationStream(
+        "configuration_pasta_annotation_meanings",
+        "lab_pasta_annotation_meanings",
+        "configuration_pasta_annotation_meanings",
+        "pasta_annotation_meaning_state",
+        ("created_at",),
+        ("phrase_normalized", "_id"),
+        {
+            "_id": 1,
+            "id": 1,
+            "phrase_normalized": 1,
+            "dimension": 1,
+            "code": 1,
+            "label": 1,
+            "created_by_id": 1,
+            "created_by_username": 1,
+            "created_at": 1,
+        },
+    ),
+    ConfigurationStream(
         "configuration_beverages",
         "beverages",
         "configuration_beverages",
@@ -171,6 +193,9 @@ def configuration_source_id(
             document.get("alias_normalized") or ""
         )
         return f"pasta-annotation-alias:{alias}" if alias else ""
+    if stream.event_kind == "pasta_annotation_meaning_state":
+        phrase = annotation_phrase_key(document.get("phrase_normalized") or "")
+        return f"pasta-annotation-meaning:{phrase}" if phrase else ""
     if stream.event_kind == "beverage_catalog_state":
         sigla = str(document.get("sigla") or "").strip().upper()
         return f"beverage:{sigla}" if sigla else ""
@@ -387,6 +412,48 @@ def _normalize_pasta_annotation_alias(
     return source_id, timestamp, fact
 
 
+def _normalize_pasta_annotation_meaning(
+    document: dict,
+    *,
+    captured_at: datetime,
+    stream: ConfigurationStream,
+) -> tuple[str, datetime, dict]:
+    source_id = configuration_source_id(document, stream)
+    dimension = str(document.get("dimension") or "").strip()
+    code = str(document.get("code") or "").strip()
+    label = str(document.get("label") or "").strip()
+    if not source_id or not code or not label:
+        raise ValueError("parola insegnata incompleta")
+    if dimension not in ANNOTATION_MEANING_DIMENSIONS:
+        raise ValueError("famiglia della parola insegnata non valida")
+    timestamp, timestamp_source = _source_timestamp(
+        document,
+        stream.timestamp_fields,
+        captured_at=captured_at,
+    )
+    fact = {
+        "normalizer_version": CONFIGURATION_NORMALIZER_VERSION,
+        "fact_kind": "pasta_annotation_meaning_state",
+        "entity_key": source_id,
+        "occurred_at": timestamp,
+        "present": True,
+        "phrase_normalized": annotation_phrase_key(document["phrase_normalized"]),
+        "dimension": dimension,
+        "code": code,
+        "label": label,
+        "confirmed_by": {
+            "id": str(document.get("created_by_id") or ""),
+            "username": str(document.get("created_by_username") or ""),
+        },
+        "quality": {
+            "timestamp_source": timestamp_source,
+            "human_confirmation_required": True,
+            "raw_order_text_replayable": True,
+        },
+    }
+    return source_id, timestamp, fact
+
+
 def _normalize_beverage(
     document: dict,
     *,
@@ -486,6 +553,12 @@ def normalize_configuration_record(
         )
     if stream.event_kind == "pasta_annotation_alias_state":
         return _normalize_pasta_annotation_alias(
+            document,
+            captured_at=captured_at,
+            stream=stream,
+        )
+    if stream.event_kind == "pasta_annotation_meaning_state":
+        return _normalize_pasta_annotation_meaning(
             document,
             captured_at=captured_at,
             stream=stream,
@@ -702,8 +775,11 @@ async def collect_configuration_stream(
         fields={
             "cursor": next_cursor,
             "cycle_id": "" if cycle_complete else cycle_id,
-            "cycle_complete": cycle_complete,
-            "cycle_completed_at": captured if cycle_complete else None,
+            **cycle_watermark_fields(
+                watermark,
+                cycle_complete=cycle_complete,
+                captured_at=captured,
+            ),
             "initial_scan_completed_at": (
                 watermark.get("initial_scan_completed_at")
                 or (captured if cycle_complete else None)

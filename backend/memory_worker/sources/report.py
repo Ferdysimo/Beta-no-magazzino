@@ -7,6 +7,8 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Optional
 from zoneinfo import ZoneInfo
 
+from .cycles import cycle_watermark_fields, event_scan_start
+
 
 ROME_TZ = ZoneInfo("Europe/Rome")
 REPORT_NORMALIZER_VERSION = 1
@@ -864,7 +866,10 @@ async def collect_report_stream(
             }
             else {
                 stream.timestamp_field: {
-                    "$gte": activation_epoch.isoformat()
+                    "$gte": event_scan_start(
+                        watermark,
+                        activation_epoch,
+                    ).isoformat()
                 }
             }
         )
@@ -986,8 +991,11 @@ async def collect_report_stream(
         watermark_fields = {
             "cursor": next_cursor,
             "cycle_id": "" if cycle_complete else cycle_id,
-            "cycle_complete": cycle_complete,
-            "cycle_completed_at": captured if cycle_complete else None,
+            **cycle_watermark_fields(
+                watermark,
+                cycle_complete=cycle_complete,
+                captured_at=captured,
+            ),
             "last_batch_disappeared": disappeared,
         }
     else:

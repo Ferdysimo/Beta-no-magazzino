@@ -19,12 +19,13 @@ from .sources import (
     ORDER_STREAMS,
     REPORT_STREAMS,
     WAREHOUSE_STREAMS,
+    pasta_annotation_meanings_from_documents,
 )
 from .stores import MemoryMongoStore
 from .stores.mongo import classify_authenticated_roles
 
 ROME_TZ = ZoneInfo("Europe/Rome")
-SNAPSHOT_VERSION = 2
+SNAPSHOT_VERSION = 3
 MAX_FACTS_PER_DOMAIN = 10000
 
 
@@ -120,11 +121,12 @@ def _coverage_for_domain(
         if not watermark:
             missing.append(key)
             continue
-        if (
-            "cycle_complete" in watermark
-            and watermark.get("cycle_complete") is not True
-        ):
-            incomplete.append(key)
+        if "cycle_complete" in watermark:
+            # Conta l'ultimo giro finito, non quello in corso: deve essere
+            # iniziato a giornata chiusa per averla letta tutta.
+            cycle_start = watermark.get("last_complete_cycle_started_at")
+            if not isinstance(cycle_start, datetime) or cycle_start < day_end:
+                incomplete.append(key)
         success = watermark.get("last_success_at")
         if not isinstance(success, datetime) or success < day_end:
             stale.append(key)
@@ -249,6 +251,7 @@ def _annotation_summary(
     *,
     pasta_codes: Optional[Iterable[str]] = None,
     target_aliases: Optional[dict[str, str]] = None,
+    phrase_meanings: Optional[dict[str, dict]] = None,
     dictionary_source: str = "worker_default_codes",
 ) -> dict:
     valid = _valid_order_states(states, deletions)
@@ -259,6 +262,7 @@ def _annotation_summary(
                 item.get("description") or "",
                 pasta_codes,
                 target_aliases=target_aliases,
+                phrase_meanings=phrase_meanings,
             )
             if pasta_codes is not None
             else item.get("pasta_annotation")
@@ -352,6 +356,7 @@ def _annotation_summary(
                 dictionary_source == "restaurant_override"
             ),
             "human_confirmed_alias_count": len(target_aliases or {}),
+            "taught_meaning_count": len(phrase_meanings or {}),
             "raw_descriptions_replayable": True,
             "pager_groups_authoritative": False,
         },
@@ -432,6 +437,7 @@ async def _restaurant_snapshot(
     default_pasta_rule: Optional[dict],
     annotation_rule: Optional[dict],
     annotation_aliases: Optional[dict[str, str]],
+    annotation_meanings: Optional[dict[str, dict]],
     context_id: str,
     watermarks: dict[str, dict],
     expected_beverage_codes: set[str],
@@ -701,6 +707,7 @@ async def _restaurant_snapshot(
             "report_code": (configuration or {}).get("report_code"),
             "pasta_dictionary_fact_id": (pasta_dictionary or {}).get("id"),
             "pasta_annotation_alias_count": len(annotation_aliases or {}),
+            "pasta_annotation_meaning_count": len(annotation_meanings or {}),
         },
         "orders": _orders_summary(
             order_states,
@@ -712,6 +719,7 @@ async def _restaurant_snapshot(
             order_deletions,
             pasta_codes=annotation_pasta_codes,
             target_aliases=annotation_aliases,
+            phrase_meanings=annotation_meanings,
             dictionary_source=annotation_dictionary_source,
         ),
         "paste": _paste_summary(cash),
@@ -1022,6 +1030,19 @@ async def build_daily_snapshots(
                     and item.get("canonical_normalized")
                 )
             }
+            annotation_meanings = pasta_annotation_meanings_from_documents(
+                await _read(
+                    store,
+                    "memory_configuration_versions",
+                    _state_at_end_of_day(
+                        {
+                            "epoch_id": epoch["id"],
+                            "fact_kind": "pasta_annotation_meaning_state",
+                        },
+                        selected_date,
+                    ),
+                )
+            )
             candidate_ids = {
                 item["restaurant_id"]
                 for item in configurations
@@ -1078,6 +1099,7 @@ async def build_daily_snapshots(
                     default_pasta_rule=memory_rules_by_kind.get("default_pasta_prices"),
                     annotation_rule=memory_rules_by_kind.get("annotation_semantics"),
                     annotation_aliases=annotation_aliases,
+                    annotation_meanings=annotation_meanings,
                     context_id=context_result["id"],
                     watermarks=watermarks,
                     expected_beverage_codes=expected_beverage_codes,

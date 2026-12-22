@@ -9,6 +9,7 @@ from .orders import (
     collect_order_stream,
     normalize_order_record,
     pasta_annotation_aliases_from_documents,
+    pasta_annotation_meanings_from_documents,
 )
 from .report import REPORT_STREAMS, collect_report_stream, normalize_report_record
 from .warehouse import (
@@ -31,6 +32,7 @@ __all__ = [
     "normalize_configuration_record",
     "normalize_order_record",
     "pasta_annotation_aliases_from_documents",
+    "pasta_annotation_meanings_from_documents",
     "normalize_report_record",
     "normalize_warehouse_record",
 ]

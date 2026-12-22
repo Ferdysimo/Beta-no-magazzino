@@ -178,6 +178,17 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 ## 📋 LOG MODIFICHE / CHANGE LOG
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
+### [2026-12-22 08:54 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
+**Tipo**: bugfix | memoria operativa | documentazione
+**File toccati**:
+- `backend/memory_worker/sources/cycles.py` (nuovo), `backend/memory_worker/sources/{__init__,orders,report,warehouse,configuration}.py`
+- `backend/memory_worker/{collector,contracts,snapshots}.py`, `backend/memory_worker/stores/mongo.py`
+- `backend/tests/test_memory_worker_{cycles,configuration,foundations}.py`
+- `memory/operational-memory/{MEMORY_VPS_ROLLOUT_RUNBOOK,MEMORY_PHASE1_RUNBOOK,OPERATIONAL_MEMORY_DESIGN}.md`, `memory/{PRD,CHANGELOG_MULTI_AGENT,annotazioni studio claude}.md`
+**Descrizione**: Tre correzioni prima dell'installazione. (1) Gli archivi venivano riletti per intero e a ogni minuto Mongo scorreva tutto `archived_orders`: ora si rileggono da 7 giorni prima dell'ultimo giro completo, usando l'indice esistente locale + data. Inoltre una giornata risultava `complete` solo nel minuto in cui finiva un giro e la fotografia veniva riscritta di continuo: ora conta l'ultimo giro finito, iniziato a giornata chiusa. (2) Le parole insegnate in `lab_pasta_annotation_meanings` vengono raccolte come `pasta_annotation_meaning_state` versionate e applicate a ordini e fotografie. (3) Guida di installazione: i comandi manuali entrano in `backend`, i controlli usano regole v3 e parser v4. Snapshot v3. Nessuna modifica all'applicazione.
+**Testato**: backend 389 superati e 37 saltati; i 7 test della Memoria su MongoDB isolato superati con `RUN_MEMORY_LIVE_TESTS=1`. Su 300.000 comande archiviate finte, a 40 giorni dall'avvio: documenti esaminati per lettura da 300.000 a 18.153, tempo da 211 a 40 ms, giro completo da 33,4 a 6,1 ore. Non provato sulla VPS, dove la Memoria resta non installata.
+**Note per il prossimo agente**: `archived_beverage_sales`, `archived_modification_logs` e `archived_deletion_logs` non hanno un indice adatto e vengono ancora scorsi interi: valutarlo se crescono. Limite di 1 GB stimato sufficiente per circa 235 giorni a 2.500 comande al giorno. Un test verifica che le versioni scritte nella guida seguano il codice. Resta il blocco MongoDB SCRAM del TODO. Deploy: basta `git pull`; nessuna build, pip install, riavvio backend, migrazione o variabile nuova.
+
 ### [2026-12-22 07:05 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
 **Tipo**: feature | laboratorio | annotazioni paste | prestazioni
 **File toccati**:

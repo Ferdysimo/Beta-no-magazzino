@@ -221,8 +221,6 @@ non decisioni prese.
 - **`CHANGELOG_MULTI_AGENT.md`**: il "Contesto rapido" parla di `server.py` da oltre
   5500 righe, oggi sono 278. La regola di archiviare le voci oltre le 500 righe non è
   rispettata: il file ne ha più di 1600.
-- **`MEMORY_VPS_ROLLOUT_RUNBOOK.md`**, paragrafo 9: avvia `python -m memory_worker`
-  senza entrare in `backend`, quindi il modulo non verrebbe trovato (**letto**).
 - **Python**: CI e documenti locali usano la 3.12, la VPS la 3.10.
 - **Build**: alcuni documenti dicono `yarn build`, il deploy usa `npm run build`.
 - **Sigla `BP`**: per il PRD è Buoni Pasto, in `ChiusureExcelPage.js:36` il
@@ -234,12 +232,10 @@ Per l'ordine vale il [`TODO.md`](TODO.md). In più:
 
 - **Memoria operativa**: fasi 0-6 pronte e provate in locale, non installata sulla
   VPS, non raccoglie nulla. Serve prima l'autenticazione MongoDB (fase 3 del piano
-  P1). C'è un problema di capacità non previsto nei runbook (**letto**): con i valori
-  predefiniti rilegge l'archivio a 50 comande al minuto, al massimo 72.000 al giorno.
-  Ipotizzando 2.500 comande al giorno, dopo circa un mese un giro completo dura più
-  di un giorno, e finché il giro non è completo la fotografia giornaliera resta
-  `partial` (`backend/memory_worker/sources/orders.py:376`,
-  `backend/memory_worker/snapshots.py:109`). Va risolto prima dell'attivazione.
+  P1). Il problema di capacita e corretto dal 22/12/2026 (**provato**): dopo 40
+  giorni un giro dell'archivio sarebbe durato 33 ore, ora circa 6 e non cresce piu.
+  Da decidere prima dell'avvio: il limite di 1 GB basta per circa 235 giorni a
+  2.500 comande al giorno.
 - **Ramo `test-cassa-automatica`** (`4846d60`), da non unire ancora: quando il numero
   sta prima della lettera, la lettera diventa una bevanda (**provato**).
 
@@ -281,8 +277,7 @@ La vecchia analisi impiegava 6,7 s su 75.000 ordini e portava la Cassa a 188 ms.
 `BIC` accompagna quasi sempre parmigiano o pecorino (2.170 volte su 2.176 nelle
 frasi ricorrenti): quelle paste sono gia contate tra le aggiunte. Restano aperti:
 significato di `TEL` e `T`; `S/PEPE` ancora letto come cliente da solo; proposta di
-gruppi di parole simili; esportazione Excel; parole insegnate non raccolte dalla
-Memoria operativa. I paragrafi 6.1, 6.2 e 6.4 descrivono la situazione precedente.
+gruppi di parole simili; esportazione Excel. I paragrafi 6.1, 6.2 e 6.4 descrivono la situazione precedente.
 
 ### 6.1 Come funziona oggi
 

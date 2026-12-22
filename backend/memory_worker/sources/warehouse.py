@@ -5,6 +5,7 @@ from decimal import Decimal, InvalidOperation
 from typing import Optional
 from zoneinfo import ZoneInfo
 
+from .cycles import cycle_watermark_fields, event_scan_start
 from .orders import parse_utc_datetime
 
 
@@ -619,9 +620,12 @@ async def collect_warehouse_stream(
     cycle_id = str(watermark.get("cycle_id") or uuid.uuid4())
     base_query = {}
     if not stream.include_pre_epoch:
-        base_query[stream.cursor_fields[0]] = {
-            "$gte": activation_epoch.isoformat()
-        }
+        scan_start = (
+            activation_epoch
+            if stream.stateful
+            else event_scan_start(watermark, activation_epoch)
+        )
+        base_query[stream.cursor_fields[0]] = {"$gte": scan_start.isoformat()}
     cursor = watermark.get("cursor") or {}
     after_query = _lexicographic_after_query(
         stream.cursor_fields,
@@ -719,8 +723,11 @@ async def collect_warehouse_stream(
         fields={
             "cursor": next_cursor,
             "cycle_id": "" if cycle_complete else cycle_id,
-            "cycle_complete": cycle_complete,
-            "cycle_completed_at": captured if cycle_complete else None,
+            **cycle_watermark_fields(
+                watermark,
+                cycle_complete=cycle_complete,
+                captured_at=captured,
+            ),
             "last_batch_at": captured,
             "last_batch_seen": len(documents),
             "last_batch_inserted": inserted,

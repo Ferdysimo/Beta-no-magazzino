@@ -48,6 +48,8 @@ archived_modification_logs
 `updated_at` affidabile. Anche gli archivi vengono scansionati a rotazione, con
 deduplicazione, per non perdere documenti inseriti dopo che il loro timestamp
 era gia stato superato. Gli archivi escludono i fatti precedenti al momento zero.
+Dal 22 dicembre 2026, dopo il primo giro completo, ogni giro degli archivi copre
+soltanto gli ultimi 7 giorni.
 
 ## Dati prodotti
 

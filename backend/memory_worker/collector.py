@@ -11,6 +11,7 @@ from .sources import (
     collect_report_stream,
     collect_warehouse_stream,
     pasta_annotation_aliases_from_documents,
+    pasta_annotation_meanings_from_documents,
 )
 from .sources.configuration import (
     default_annotation_semantics_rule,
@@ -104,6 +105,21 @@ async def collect_orders_once(settings: MemorySettings) -> dict:
         target_aliases = pasta_annotation_aliases_from_documents(
             alias_documents
         )
+        phrase_meanings = pasta_annotation_meanings_from_documents(
+            await source.find_batch(
+                "lab_pasta_annotation_meanings",
+                {},
+                {
+                    "_id": 0,
+                    "phrase_normalized": 1,
+                    "dimension": 1,
+                    "code": 1,
+                    "label": 1,
+                },
+                sort=[("phrase_normalized", 1)],
+                limit=1000,
+            )
+        )
         lease_owner = await store.acquire_collector_lease(
             epoch_id=epoch["id"],
             collector="orders",
@@ -120,6 +136,7 @@ async def collect_orders_once(settings: MemorySettings) -> dict:
                         batch_size=settings.batch_size,
                         captured_at=started_at,
                         target_aliases=target_aliases,
+                        phrase_meanings=phrase_meanings,
                     )
                 )
         finally:
@@ -138,6 +155,7 @@ async def collect_orders_once(settings: MemorySettings) -> dict:
             },
             "permissions": permissions,
             "annotation_aliases_loaded": len(target_aliases),
+            "annotation_meanings_loaded": len(phrase_meanings),
             "streams": streams,
             "totals": {
                 "seen": sum(item["seen"] for item in streams),

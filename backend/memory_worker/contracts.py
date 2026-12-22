@@ -63,6 +63,11 @@ SOURCE_CONTRACTS = (
         "configuration",
         ("updated_at", "created_at"),
     ),
+    SourceContract(
+        "lab_pasta_annotation_meanings",
+        "configuration",
+        ("created_at",),
+    ),
     SourceContract("beverages", "configuration", ()),
     SourceContract("suppliers", "configuration", ("updated_at", "created_at")),
 )
