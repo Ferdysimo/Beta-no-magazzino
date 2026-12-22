@@ -511,8 +511,9 @@ pending -> annullata
 
 Tutti gli elenchi prodotti del frontend usano lo stesso ordine canonico. Le
 voci `Ragu di cinghiale`, `Cinghiale` e `Ragù di cinghiale` devono comparire tra
-`Pomodori secchi` e `Pesto di pistacchi` in inventario, catalogo, nuova
-richiesta, carichi, DDT, cronologia e Analisi magazzino.
+`Pomodori secchi` e `Pesto di pistacchi`, e `Ragù di chianina` subito sotto
+`Cime di rapa`, in inventario, catalogo, nuova richiesta, carichi, DDT,
+cronologia, fotografie e Analisi magazzino.
 
 Carichi:
 

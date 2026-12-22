@@ -178,6 +178,15 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 ## 📋 LOG MODIFICHE / CHANGE LOG
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
+### [2026-12-22 12:17 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
+**Tipo**: fix | magazzino | ordine prodotti
+**File toccati**:
+- `frontend/src/utils/{productOrder,productOrder.test}.js`
+- `memory/{PRD,CHANGELOG_MULTI_AGENT}.md`
+**Descrizione**: `Ragù di chianina` non era nell'ordine canonico condiviso e finiva in fondo agli elenchi. Ora compare subito sotto `Cime di rapa`, con o senza accento, in tutti gli elenchi che usano l'ordine comune: inventario, prodotti, nuova richiesta, nuovo carico, DDT, cronologia, fotografie e Analisi magazzino. Nessuna modifica a quantità, dati o backend.
+**Testato**: suite frontend completa: 117 superati, 2 falliti. I due falliti sono in `MediaLocaliPage.test.js`, pagina che non usa l'ordine prodotti: in locale Node scrive le migliaia con il punto (`2.986`) e il test aspetta `2986`. Non corretti in questo intervento. Build di produzione riuscita in locale.
+**Note per il prossimo agente**: un prodotto nuovo va aggiunto a `PRODUCT_DISPLAY_ORDER`, altrimenti finisce in coda. Il dettaglio di un carico già registrato mantiene l'ordine in cui è stato salvato e il menu dello scanner documenti resta alfabetico. Deploy: `git pull` e `npm run build`; nessun riavvio backend, pip install, migrazione o variabile.
+
 ### [2026-12-22 11:00 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
 **Tipo**: feature | bugfix | memoria operativa | documentazione
 **File toccati**:

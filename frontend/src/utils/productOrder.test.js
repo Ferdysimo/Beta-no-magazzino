@@ -22,6 +22,27 @@ describe('ordine canonico prodotti magazzino', () => {
     ]);
   });
 
+  test.each([
+    'RAGU DI CHIANINA',
+    'Ragù di chianina',
+  ])('%s resta subito sotto cime di rapa', (chianinaRagu) => {
+    const products = [
+      { name: 'Vino ragù' },
+      { name: 'PECORINO' },
+      { name: chianinaRagu },
+      { name: 'Cime di rapa' },
+      { name: 'PESTO DI PISTACCHI' },
+    ].sort(compareProductsByCanonicalOrder);
+
+    expect(products.map(product => product.name)).toEqual([
+      'PESTO DI PISTACCHI',
+      'Cime di rapa',
+      chianinaRagu,
+      'PECORINO',
+      'Vino ragù',
+    ]);
+  });
+
   test('applica lo stesso ordine anche agli articoli salvati nei DDT', () => {
     const items = [
       { product_name: 'PESTO DI PISTACCHI' },
