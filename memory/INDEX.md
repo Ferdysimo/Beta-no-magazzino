@@ -37,8 +37,8 @@ aperti. Non contiene credenziali o istruzioni segrete.
 - [`CHANGELOG_MULTI_AGENT.md`](CHANGELOG_MULTI_AGENT.md): modifiche recenti e
   prove effettuate.
 - [`WAREHOUSE_LOAD_RETENTION_WARNING.md`](WAREHOUSE_LOAD_RETENTION_WARNING.md):
-  avviso da leggere prima di distribuire la cancellazione completa dei carichi
-  verso il magazzino dopo 90 giorni.
+  storia della retention dei carichi verso il magazzino; dal 22 dicembre 2026 le
+  righe scadute vengono archiviate e non piu cancellate.
 - [`CHANGELOG_MULTI_AGENT_ARCHIVE.md`](CHANGELOG_MULTI_AGENT_ARCHIVE.md):
   storico meno recente.
 - [`annotazioni studio claude.md`](<annotazioni studio claude.md>): fotografia

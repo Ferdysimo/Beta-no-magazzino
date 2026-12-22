@@ -33,7 +33,7 @@ from app.routers import (
 )
 
 
-EXPECTED_OPENAPI_SHA256 = "b42f9d94ce63e5026b825f44d3edf010848a94813bb95ff0dfa902f9ae6d1d6f"
+EXPECTED_OPENAPI_SHA256 = "5d989ff34069ccb055d7f3454aab4c38268e8b5f8e4b6ff3460971718682c134"
 
 
 def test_phase3_keeps_exact_openapi_contract_and_unique_routes():

@@ -208,9 +208,10 @@ async def admin_cleanup_old_uploads(
     retention_days: int = UPLOADS_RETENTION_DAYS,
     token_data: dict = Depends(verify_token)
 ):
-    """Admin-only: cancella manualmente fatture / versamenti / chiusure più
-    vecchie di `retention_days` (default 90 = 3 mesi). Restituisce il numero
-    di documenti eliminati per ciascuna collezione. La pulizia gira anche
+    """Admin-only: archivia fatture / versamenti / chiusure / carichi più vecchi
+    di `retention_days` (default 90 = 3 mesi), eliminandone solo le foto.
+    Restituisce il numero di documenti usciti da ciascuna collezione operativa
+    (la chiave `deleted` resta per compatibilità). La pulizia gira anche
     automaticamente ad ogni scatto di mezzanotte e all'avvio del server.
     """
     if token_data.get("role") != "admin":

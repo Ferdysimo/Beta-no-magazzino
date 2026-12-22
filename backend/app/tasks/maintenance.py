@@ -1,6 +1,6 @@
 import logging
 from datetime import datetime, timedelta, timezone
-from typing import Dict, List
+from typing import Dict, List, Tuple
 
 from app.core.config import UPLOADS_DIR
 from app.core.database import db
@@ -8,6 +8,21 @@ from app.core.database import db
 
 logger = logging.getLogger(__name__)
 UPLOADS_RETENTION_DAYS = 90
+
+# Collection -> (archive, fields holding the image filenames). After the
+# retention window the images are deleted while the record moves to the archive,
+# so that operational pages keep showing only recent documents.
+EXPIRED_DOCUMENT_ARCHIVES = {
+    "invoices": ("archived_invoices", ("image_file",)),
+    "versamenti": ("archived_versamenti", ("image_file",)),
+    "chiusure": ("archived_chiusure", ("image_file", "piatti_file")),
+    "carichi_magazzino": (
+        "archived_carichi_magazzino",
+        ("photo_file", "fattura_file"),
+    ),
+}
+# Oldest records may still hold the image itself instead of a filename.
+INLINE_IMAGE_FIELDS = ("image_data", "piatti_data", "photo_data", "fattura_data")
 
 
 async def _atomic_archive_and_clear(collection_name: str, archive_name: str) -> int:
@@ -39,26 +54,64 @@ async def _atomic_archive_and_clear(collection_name: str, archive_name: str) -> 
     return len(docs)
 
 
-async def cleanup_old_uploads(retention_days: int = UPLOADS_RETENTION_DAYS) -> Dict[str, int]:
-    """Delete fatture / versamenti / chiusure older than `retention_days` together
-    with their associated image files on disk.
+async def _archive_expired_documents(
+    coll_name: str,
+    archive_name: str,
+    file_fields: Tuple[str, ...],
+    cutoff: str,
+) -> Tuple[int, int]:
+    """Move expired records to their archive and delete only their images.
 
-    Warehouse supplier loads (`carichi_magazzino`) are removed together with
-    their DDT/fattura images. Their already-recorded stock ledger entries are
-    deliberately left untouched. Beverage loads (`beverage_carichi`) keep the
-    structured document and only lose the old invoice image.
+    Order matters: the record is archived first, then the images are removed and
+    the source record is deleted last. The archive keeps the same `_id`, so an
+    interrupted run is simply repeated without duplicates or losses.
+    """
+    source = db[coll_name]
+    archive = db[archive_name]
+    archived = 0
+    files_removed = 0
+    async for doc in source.find({"created_at": {"$lt": cutoff}}):
+        filenames = [doc[field] for field in file_fields if doc.get(field)]
+        removed_images = [
+            field for field in (*file_fields, *INLINE_IMAGE_FIELDS) if doc.get(field)
+        ]
+        record = {
+            key: value
+            for key, value in doc.items()
+            if key not in file_fields and key not in INLINE_IMAGE_FIELDS
+        }
+        # Remember which images existed: e.g. whether a load had its invoice.
+        record["removed_images"] = removed_images
+        record["archived_at"] = datetime.now(timezone.utc).isoformat()
+        await archive.replace_one({"_id": doc["_id"]}, record, upsert=True)
+
+        for filename in filenames:
+            try:
+                path = UPLOADS_DIR / filename
+                if path.exists():
+                    path.unlink()
+                    files_removed += 1
+            except Exception as e:
+                logger.warning(
+                    f"[CLEANUP] Could not delete file {filename} for {coll_name}: {e}"
+                )
+        await source.delete_one({"_id": doc["_id"]})
+        archived += 1
+    return archived, files_removed
+
+
+async def cleanup_old_uploads(retention_days: int = UPLOADS_RETENTION_DAYS) -> Dict[str, int]:
+    """Delete the images older than `retention_days`, never the recorded data.
+
+    Fatture, versamenti, chiusure and warehouse supplier loads move to their
+    `archived_*` collection (see `EXPIRED_DOCUMENT_ARCHIVES`). Stock ledger
+    entries are deliberately left untouched. Beverage loads (`beverage_carichi`)
+    stay where they are and only lose the old invoice image.
 
     Cutoff is based on `created_at` (ISO 8601 UTC string, lexicographically
-    comparable). Returns a dict {collection: deleted_or_stripped_count}.
+    comparable). Returns a dict {collection: archived_or_stripped_count}.
     """
     cutoff = (datetime.now(timezone.utc) - timedelta(days=retention_days)).isoformat()
-    # Full-delete collections: doc + image files are all removed.
-    delete_targets = [
-        ("invoices",   ["image_file"]),
-        ("versamenti", ["image_file"]),
-        ("chiusure",   ["image_file", "piatti_file"]),
-        ("carichi_magazzino", ["photo_file", "fattura_file"]),
-    ]
     # Strip-only collections: keep the doc (needed for analytics), drop the
     # associated images from disk and clear the filename fields.
     strip_targets = [
@@ -66,38 +119,17 @@ async def cleanup_old_uploads(retention_days: int = UPLOADS_RETENTION_DAYS) -> D
     ]
     summary: Dict[str, int] = {}
 
-    for coll_name, file_fields in delete_targets:
+    for coll_name, (archive_name, file_fields) in EXPIRED_DOCUMENT_ARCHIVES.items():
         try:
-            coll = db[coll_name]
-            projection = {"_id": 0, "id": 1}
-            for f in file_fields:
-                projection[f] = 1
-            old_docs = await coll.find(
-                {"created_at": {"$lt": cutoff}}, projection
-            ).to_list(100000)
-            if not old_docs:
-                summary[coll_name] = 0
-                continue
-            files_removed = 0
-            for d in old_docs:
-                for f in file_fields:
-                    fn = d.get(f)
-                    if not fn:
-                        continue
-                    try:
-                        p = UPLOADS_DIR / fn
-                        if p.exists():
-                            p.unlink()
-                            files_removed += 1
-                    except Exception as e:
-                        logger.warning(f"[CLEANUP] Could not delete file {fn} for {coll_name}: {e}")
-            old_ids = [d["id"] for d in old_docs if d.get("id")]
-            del_res = await coll.delete_many({"id": {"$in": old_ids}})
-            summary[coll_name] = del_res.deleted_count
-            logger.info(
-                f"[CLEANUP] {coll_name}: deleted {del_res.deleted_count} docs older than "
-                f"{retention_days}d, removed {files_removed} image files"
+            archived, files_removed = await _archive_expired_documents(
+                coll_name, archive_name, file_fields, cutoff
             )
+            summary[coll_name] = archived
+            if archived:
+                logger.info(
+                    f"[CLEANUP] {coll_name}: archived {archived} docs older than "
+                    f"{retention_days}d, removed {files_removed} image files"
+                )
         except Exception as e:
             logger.error(f"[CLEANUP] Failed for {coll_name}: {e}", exc_info=True)
             summary[coll_name] = -1

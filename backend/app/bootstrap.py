@@ -25,7 +25,7 @@ from app.routers.upload_attempts import router as upload_attempts_router
 from app.routers.warehouse import router as warehouse_router
 from app.routers.websocket import router as websocket_router
 from app.services.seeding import _ensure_beverages_seeded
-from app.tasks.maintenance import cleanup_old_uploads
+from app.tasks.maintenance import EXPIRED_DOCUMENT_ARCHIVES, cleanup_old_uploads
 from app.tasks.email_notifications import email_notification_scheduler
 from app.tasks.midnight import midnight_scheduler
 from app.tasks.pasta_annotation_numbers import pasta_annotation_numbers_scheduler
@@ -45,8 +45,9 @@ async def initialize_application():
     # (in case midnight_reset never ran due to server downtime)
     await recover_stale_orders()
 
-    # Retention: drop fatture / versamenti / chiusure older than 3 months
-    # at boot too, so admins don't have to wait for the next midnight.
+    # Retention: archive fatture / versamenti / chiusure / carichi older than
+    # 3 months and drop their images at boot too, so admins don't have to wait
+    # for the next midnight.
     try:
         await cleanup_old_uploads()
     except Exception as e:
@@ -89,6 +90,9 @@ async def initialize_application():
     await db.archived_deletion_logs.create_index(
         [("restaurant_id", 1), ("original_created_at", -1)]
     )
+    # Documents past the image retention window
+    for archive_name, _ in EXPIRED_DOCUMENT_ARCHIVES.values():
+        await db[archive_name].create_index([("created_at", -1)])
     # Stock movements ledger
     await db.stock_movements.create_index([("product_id", 1), ("timestamp", -1)])
     await db.stock_movements.create_index([("timestamp", -1)])

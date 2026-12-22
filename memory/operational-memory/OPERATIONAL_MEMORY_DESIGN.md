@@ -96,6 +96,14 @@ Applicazione -X-> dipendenza dalla Memoria
 Le funzioni escluse continuano a funzionare nell'app e seguono la retention
 operativa esistente. Semplicemente non vengono copiate nella Memoria.
 
+Dal 22 dicembre 2026 l'app conserva in `archived_invoices`,
+`archived_versamenti`, `archived_chiusure` e `archived_carichi_magazzino` i dati
+con piu di 90 giorni, senza foto. Il titolare vuole una Memoria che copra
+l'intera operativita: se includere anche fatture, versamenti e chiusure e una
+decisione ancora da confermare. Prima dell'attivazione l'adapter magazzino deve
+leggere anche `archived_carichi_magazzino`, altrimenti un carico archiviato
+risulta scomparso dalla fonte.
+
 ### 4.3 DDT
 
 Dei DDT vengono conservati solo i dati strutturati:

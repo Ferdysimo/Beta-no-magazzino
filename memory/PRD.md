@@ -557,13 +557,20 @@ fatture globali collegate ai DDT. Gli upload:
 - devono essere validati per tipo, dimensione e percorso;
 - non devono contenere credenziali o essere versionati in Git.
 
-La retention corrente e di 90 giorni:
+La retention di 90 giorni riguarda le foto, mai i dati registrati:
 
-- fatture, versamenti e chiusure vecchi vengono rimossi con i loro file;
-- per i carichi verso il magazzino vengono rimossi sia gli allegati sia la riga
-  del carico; i movimenti di stock gia generati restano intatti;
+- fatture, versamenti, chiusure e carichi verso il magazzino passano in
+  `archived_invoices`, `archived_versamenti`, `archived_chiusure` e
+  `archived_carichi_magazzino`, senza scadenza; le foto vengono eliminate e
+  `removed_images` ricorda quali esistevano;
+- le pagine operative continuano a mostrare soltanto gli ultimi 90 giorni e non
+  leggono gli archivi; i movimenti di stock restano intatti;
 - per i carichi bevande viene rimosso il vecchio allegato, ma il documento
-  strutturato resta per lo storico.
+  strutturato resta al suo posto per lo storico.
+
+Gli importi di versamenti e chiusure non hanno un campo proprio: se non sono
+scritti nella descrizione esistono solo nella foto. Anche per le fatture dei
+locali la pagina invia fornitore, data e numero DDT, non l'importo.
 
 Il caricamento delle foto di chiusura mantiene inoltre un registro persistente
 di soli metadati, separato dalla Diagnostica live. Per ogni tentativo registra

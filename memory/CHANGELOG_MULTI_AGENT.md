@@ -178,6 +178,16 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 ## 📋 LOG MODIFICHE / CHANGE LOG
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
+### [2026-12-22 09:39 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
+**Tipo**: feature | conservazione dati | documenti e magazzino
+**File toccati**:
+- `backend/app/tasks/{maintenance,midnight}.py`, `backend/app/bootstrap.py`, `backend/app/routers/beverages.py`
+- `backend/tests/test_{upload_maintenance,phase1_foundations_contract,phase3_module_contract}.py`
+- `memory/{PRD,INDEX,WAREHOUSE_LOAD_RETENTION_WARNING,CHANGELOG_MULTI_AGENT}.md`, `memory/operational-memory/OPERATIONAL_MEMORY_DESIGN.md`
+**Descrizione**: Dopo 90 giorni la pulizia cancellava fatture, versamenti, chiusure e carichi di magazzino insieme alle foto, quindi quei dati erano persi per qualsiasi analisi futura. Ora la riga passa nella rispettiva collezione `archived_*` con lo stesso `_id` e si eliminano solo le foto; `removed_images` ricorda quali c'erano. Ordine: archivio, foto, riga di origine; se si interrompe, la pulizia successiva completa senza doppioni. Scelti archivi separati per non cambiare le pagine: lasciando le righe al loro posto i carichi senza foto fattura tornerebbero da completare e i nuovi DDT potrebbero agganciarsi a vecchi numeri uguali. Permessi, risposte e percorsi invariati; nel contratto API cambia solo la descrizione di `POST /admin/_cleanup-old-uploads`.
+**Testato**: backend 397 superati e 37 saltati (integrazione isolata e test che richiedono un server attivo); a parte, `test_phase3_isolated_integration.py` superato su MongoDB temporaneo. App reale avviata nella versione vecchia e nuova sugli stessi dati finti: elenchi di fatture, versamenti, chiusure, carichi e DDT, abbinamento DDT, foto rimaste e permesso negato al locale identici; dati archiviati uguali agli originali. 5.000 righe scadute archiviate in 7,9 secondi. Non provato sulla VPS.
+**Note per il prossimo agente**: non recupera cio che e gia stato cancellato. Gli importi di versamenti, chiusure e fatture dei locali non hanno un dato compilato e spariscono ancora con la foto. L'Analisi magazzino legge solo `carichi_magazzino`: gli ingressi oltre 90 giorni restano esclusi come prima. La Memoria deve imparare a leggere `archived_carichi_magazzino` prima dell'attivazione. Nessuna pagina mostra gli archivi. Deploy: `git pull` e riavvio backend; nessuna build frontend, pip install, migrazione o variabile nuova. Gli archivi e i loro indici si creano da soli al riavvio, che esegue subito la pulizia. Tornando alla versione precedente gli archivi restano, ma la cancellazione riprende.
+
 ### [2026-12-22 08:54 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
 **Tipo**: bugfix | memoria operativa | documentazione
 **File toccati**:

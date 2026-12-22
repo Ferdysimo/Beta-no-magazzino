@@ -1,9 +1,18 @@
 # Avviso operativo — retention carichi verso il magazzino
 
+> **Aggiornamento del 22 dicembre 2026 — comportamento sostituito.** Su
+> decisione del titolare, dopo 90 giorni si eliminano solo le foto: la riga del
+> carico passa in `archived_carichi_magazzino` con tutti i suoi dati. Il rischio
+> descritto sotto per le 20 righe legacy senza movimento non si presenta piu, se
+> non sono gia state cancellate prima della distribuzione: va verificato sulla
+> VPS. L'Analisi magazzino continua a leggere solo `carichi_magazzino`, quindi i
+> suoi ingressi si fermano ancora a 90 giorni. Il resto del documento resta come
+> storia.
+
 Stato rilevato: 2 settembre 2026, tramite verifica SSH in sola lettura sulla
 VPS di produzione.
 
-## Comportamento approvato
+## Comportamento approvato a settembre, non piu valido
 
 Dopo 90 giorni la manutenzione deve eliminare dalla collection
 `carichi_magazzino` la riga visibile del carico e i relativi file DDT/fattura.

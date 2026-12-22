@@ -64,8 +64,8 @@ async def midnight_reset():
                 "type": "daily_reset"
             })
 
-        # Retention: delete fatture/versamenti/chiusure older than 3 months
-        # (and their image files). Best-effort, doesn't block the reset.
+        # Retention: archive fatture/versamenti/chiusure/carichi older than 3
+        # months, deleting only their images. Best-effort, doesn't block the reset.
         try:
             await cleanup_old_uploads()
         except Exception as e:
