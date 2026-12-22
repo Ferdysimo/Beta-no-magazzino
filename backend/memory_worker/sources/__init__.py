@@ -4,6 +4,11 @@ from .configuration import (
     default_annotation_semantics_rule,
     normalize_configuration_record,
 )
+from .documents import (
+    DOCUMENT_STREAMS,
+    collect_document_stream,
+    normalize_document_record,
+)
 from .orders import (
     ORDER_STREAMS,
     collect_order_stream,
@@ -21,15 +26,18 @@ from .warehouse import (
 
 __all__ = [
     "CONFIGURATION_STREAMS",
+    "DOCUMENT_STREAMS",
     "ORDER_STREAMS",
     "REPORT_STREAMS",
     "WAREHOUSE_STREAMS",
     "collect_configuration_stream",
     "default_annotation_semantics_rule",
+    "collect_document_stream",
     "collect_order_stream",
     "collect_report_stream",
     "collect_warehouse_stream",
     "normalize_configuration_record",
+    "normalize_document_record",
     "normalize_order_record",
     "pasta_annotation_aliases_from_documents",
     "pasta_annotation_meanings_from_documents",

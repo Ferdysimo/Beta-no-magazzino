@@ -9,6 +9,7 @@ from motor.motor_asyncio import AsyncIOMotorClient
 
 from memory_worker.collector import (
     collect_configuration_once,
+    collect_documents_once,
     collect_orders_once,
     collect_report_once,
     collect_warehouse_once,
@@ -155,6 +156,19 @@ def test_daily_snapshot_versions_coverage_gaps_and_provenance():
                 ).isoformat(),
             })
 
+            await source_db.invoices.insert_one({
+                "id": "invoice-1",
+                "restaurant_id": "restaurant-1",
+                "supplier": "Derrate",
+                "ddt_number": "123",
+                "importo": 0.0,
+                "paid": False,
+                "image_file": "segreta.jpg",
+                "invoice_date": activation.isoformat(),
+                "created_at": occurred.isoformat(),
+                "uploaded_by": "Flaminio",
+            })
+
             settings = MemorySettings.from_env({
                 "MEMORY_ENABLED": "true",
                 "MEMORY_WRITE_ENABLED": "true",
@@ -169,6 +183,7 @@ def test_daily_snapshot_versions_coverage_gaps_and_provenance():
             await collect_orders_once(settings)
             await collect_report_once(settings)
             await collect_warehouse_once(settings)
+            await collect_documents_once(settings)
             await collect_configuration_once(settings)
 
             first = await build_daily_snapshots(
@@ -190,6 +205,11 @@ def test_daily_snapshot_versions_coverage_gaps_and_provenance():
             assert payload["paste"]["by_code"] == {"CARB": 1}
             assert payload["cash"]["cash_sera_cents"] == 100800
             assert payload["orders"]["valid_count"] == 1
+            assert payload["day_status"] == "activity"
+            assert payload["cash"]["spicci"]["status"] == "none_opened"
+            assert payload["documents"]["invoices"]["by_supplier"] == {
+                "Derrate": 1,
+            }
             assert payload["warehouse"]["requests"][
                 "fulfilled_by_product"
             ] == {"product-1": 6}
@@ -245,17 +265,17 @@ def test_daily_snapshot_versions_coverage_gaps_and_provenance():
                 "business_date": business_date,
             }) == 2
 
-            await source_db.beverage_daily_counts.delete_one({
-                "restaurant_id": "restaurant-1",
-                "date_rome": business_date,
-                "sigla": "B",
-            })
+            removed_beverages = await source_db.beverage_daily_counts.find(
+                {},
+                {"_id": 0},
+            ).to_list(None)
+            await source_db.beverage_daily_counts.delete_many({})
             report_result = await collect_report_once(settings)
             beverage_stream = next(
                 item for item in report_result["streams"]
                 if item["source"] == "beverage_daily"
             )
-            assert beverage_stream["disappeared"] == 1
+            assert beverage_stream["disappeared"] == 9
             partial = await build_daily_snapshots(
                 settings,
                 business_date=business_date,
@@ -264,23 +284,14 @@ def test_daily_snapshot_versions_coverage_gaps_and_provenance():
             active_gap = await target_db.memory_gaps.find_one(
                 {
                     "scope_id": "restaurant-1",
-                    "code": "beverage_daily_partial",
+                    "code": "beverage_daily_missing",
                     "resolved_at": None,
                 },
                 {"_id": 0},
             )
-            assert active_gap["details"]["missing_codes"] == ["B"]
+            assert active_gap["severity"] == "warning"
 
-            await source_db.beverage_daily_counts.insert_one({
-                "restaurant_id": "restaurant-1",
-                "date_rome": business_date,
-                "sigla": "B",
-                "updated_at": datetime.now(timezone.utc).isoformat(),
-                "mattina": "24",
-                "inUsc": "0",
-                "scarti": "0",
-                "sera": "24",
-            })
+            await source_db.beverage_daily_counts.insert_many(removed_beverages)
             await collect_report_once(settings)
             recovered = await build_daily_snapshots(
                 settings,
@@ -289,7 +300,7 @@ def test_daily_snapshot_versions_coverage_gaps_and_provenance():
             assert recovered["summary"]["status"] == "complete"
             assert await target_db.memory_gaps.count_documents({
                 "scope_id": "restaurant-1",
-                "code": "beverage_daily_partial",
+                "code": "beverage_daily_missing",
                 "resolved_at": {"$ne": None},
             }) == 1
 

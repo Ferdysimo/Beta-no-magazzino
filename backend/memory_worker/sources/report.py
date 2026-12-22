@@ -7,12 +7,13 @@ from decimal import Decimal, InvalidOperation, ROUND_HALF_UP
 from typing import Optional
 from zoneinfo import ZoneInfo
 
+from .configuration import DEFAULT_PASTA_PRICES
 from .cycles import cycle_watermark_fields, event_scan_start
 
 
 ROME_TZ = ZoneInfo("Europe/Rome")
-REPORT_NORMALIZER_VERSION = 1
-REPORT_RULE_VERSION = 1
+REPORT_NORMALIZER_VERSION = 2
+REPORT_RULE_VERSION = 2
 UNITS_PER_CASE = Decimal("24")
 
 CASH_FIELD_SIGNS = {
@@ -292,8 +293,14 @@ def _pasta_dictionary(document: dict) -> tuple[dict[str, Decimal], dict]:
                 invalid_entries += 1
                 continue
             result[sigla] = price
+    snapshot_available = bool(result)
+    if not snapshot_available:
+        # Le giornate piu vecchie non hanno il listino salvato: l'app le conta
+        # con i prezzi standard, quindi anche la Memoria.
+        result = dict(DEFAULT_PASTA_PRICES)
     return result, {
-        "available": bool(result),
+        "available": snapshot_available,
+        "default_prices_used": not snapshot_available,
         "snapshot_version": document.get("pasta_dict_snapshot_version"),
         "snapshot_at": document.get("pasta_dict_snapshot_at"),
         "snapshot_source": document.get("pasta_dict_snapshot_source"),
@@ -353,7 +360,11 @@ def _normalize_paste(document: dict) -> dict:
         sigla = _recognized_pasta_sigla(line, dictionary)
         if sigla:
             price = dictionary[sigla]
-            source = "dictionary_snapshot"
+            source = (
+                "dictionary_snapshot"
+                if dictionary_meta["available"]
+                else "dictionary_default"
+            )
             recognized_count += 1
         else:
             price = _manual_price(
@@ -415,9 +426,10 @@ def _normalize_cash(
         field for field, result in evaluations.items()
         if result.status == "invalid"
     ]
+    # Spicci vuoti: quel giorno non sono stati aperti, non e un dato mancante.
     missing_fields = [
         field for field, result in evaluations.items()
-        if result.status == "missing"
+        if result.status == "missing" and field not in SPICCI_MULTIPLIERS
     ]
     cash_base = sum(
         (
@@ -434,6 +446,7 @@ def _normalize_cash(
         spicci_total += value
         spicci_rows[field] = {
             "opened": _evaluation_payload(evaluations[field]),
+            "opened_decimal": _decimal_string(opened),
             "bundle_value_cents": _to_cents(multiplier),
             "value_cents": _to_cents(value),
         }
@@ -474,6 +487,13 @@ def _normalize_cash(
             "subtotal_cents": _to_cents(subtotal),
         }
     pasta = _normalize_paste(document)
+    # "mattina" si riporta da sola dal giorno prima: da sola non dice che
+    # qualcuno ha compilato il Report.
+    report_compiled = bool(pasta["total_count"]) or any(
+        evaluations[field].status == "valid"
+        for field in (*CASH_FIELD_SIGNS, *SPICCI_MULTIPLIERS)
+        if field != "mattina"
+    )
     before_beverages_cents = (
         _to_cents(cash_base)
         + _to_cents(spicci_total)
@@ -487,6 +507,7 @@ def _normalize_cash(
         "restaurant_id": restaurant_id,
         "business_date": business_date,
         "occurred_at": source_timestamp,
+        "report_compiled": report_compiled,
         "cash_fields": {
             field: _evaluation_payload(result, monetary=True)
             for field, result in evaluations.items()
@@ -531,6 +552,7 @@ def _normalize_cash(
             "invalid_expression_fields": invalid_fields,
             "negative_banknote_fields_ignored": negative_banknote_fields,
             "cash_sera_requires_beverage_facts": True,
+            "empty_spicci_means_none_opened": True,
             "paste_price_coverage_complete": pasta["price_coverage_complete"],
         },
     }
@@ -562,6 +584,20 @@ def _component_total(
             _decimal_string(total) if total is not None else None
         ),
     }
+
+
+def _beverage_price(document: dict, sigla: str) -> tuple[Optional[Decimal], str]:
+    """Prezzo salvato quel giorno nel Report; senza, il catalogo fisso."""
+    raw = document.get("price_snapshot")
+    if raw not in (None, "") and not isinstance(raw, bool):
+        try:
+            price = Decimal(str(raw))
+        except (InvalidOperation, TypeError, ValueError):
+            price = None
+        if price is not None and price.is_finite() and 0 <= price <= 1000:
+            return price, "daily_snapshot"
+    price = BEVERAGE_PRICES.get(sigla)
+    return price, "catalog" if price is not None else "missing"
 
 
 def _normalize_beverage_daily(
@@ -596,7 +632,7 @@ def _normalize_beverage_daily(
         if evening == 0
         else morning + movements - evening
     ) - waste
-    price = BEVERAGE_PRICES.get(sigla)
+    price, price_source = _beverage_price(document, sigla)
     revenue = sold * price if price is not None else None
     component_rows = {}
     component_mismatches = []
@@ -652,7 +688,8 @@ def _normalize_beverage_daily(
         "quality": {
             "source_timestamp": timestamp_quality,
             "catalog_version": REPORT_RULE_VERSION,
-            "catalog_price_available": price is not None,
+            "catalog_price_available": sigla in BEVERAGE_PRICES,
+            "price_source": price_source,
             "missing_fields": [
                 field for field, result in fields.items()
                 if result.status == "missing"

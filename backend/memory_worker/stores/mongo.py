@@ -207,6 +207,34 @@ class MemoryMongoStore:
         await self._database.memory_warehouse_facts.create_index(
             [("epoch_id", 1), ("restaurant_id", 1), ("occurred_at", 1)]
         )
+        await self._database.memory_document_facts.create_index(
+            [("id", 1)],
+            unique=True,
+            name="uniq_memory_document_fact",
+        )
+        await self._database.memory_document_facts.create_index(
+            [("epoch_id", 1), ("entity_key", 1), ("fact_kind", 1), ("valid_from", 1)]
+        )
+        for name in (
+            "memory_order_facts",
+            "memory_report_facts",
+            "memory_warehouse_facts",
+            "memory_document_facts",
+        ):
+            # Fotografie: una giornata si legge senza scorrere lo storico.
+            await self._database[name].create_index(
+                [("epoch_id", 1), ("business_date", 1), ("restaurant_id", 1)]
+            )
+        for name in (
+            "memory_report_facts",
+            "memory_warehouse_facts",
+            "memory_document_facts",
+            "memory_configuration_versions",
+        ):
+            # Giri ciclici: ogni riga riletta si ritrova dal suo id sorgente.
+            await self._database[name].create_index(
+                [("epoch_id", 1), ("logical_stream", 1), ("source_id", 1)]
+            )
         await self._database.memory_configuration_versions.create_index(
             [("id", 1)],
             unique=True,
@@ -483,6 +511,35 @@ class MemoryMongoStore:
             raw_document=raw_document,
         )
 
+    async def save_document_version(
+        self,
+        *,
+        epoch_id: str,
+        logical_stream: str,
+        source_collection: str,
+        source_id: str,
+        source_timestamp: datetime,
+        captured_at: datetime,
+        normalized_fact: dict,
+        raw_document: dict,
+    ) -> dict:
+        return await self._save_versioned_fact(
+            fact_collection_name="memory_document_facts",
+            stateful_fact_kinds={
+                "invoice_state",
+                "deposit_state",
+                "closing_state",
+            },
+            epoch_id=epoch_id,
+            logical_stream=logical_stream,
+            source_collection=source_collection,
+            source_id=source_id,
+            source_timestamp=source_timestamp,
+            captured_at=captured_at,
+            normalized_fact=normalized_fact,
+            raw_document=raw_document,
+        )
+
     async def save_configuration_version(
         self,
         *,
@@ -535,6 +592,7 @@ class MemoryMongoStore:
             "memory_order_facts",
             "memory_report_facts",
             "memory_warehouse_facts",
+            "memory_document_facts",
             "memory_configuration_versions",
             "memory_context_daily",
             "memory_daily_snapshots",
@@ -792,6 +850,11 @@ class MemoryMongoStore:
             "index_size_bytes": int(stats.get("indexSize") or 0),
             "collections": int(stats.get("collections") or 0),
             "objects": int(stats.get("objects") or 0),
+            "disk_free_bytes": (
+                int(stats["fsTotalSize"]) - int(stats["fsUsedSize"])
+                if stats.get("fsTotalSize") and stats.get("fsUsedSize") is not None
+                else None
+            ),
         }
 
     async def mark_state_observed(
@@ -1084,6 +1147,7 @@ class MemoryMongoStore:
             "memory_order_facts",
             "memory_report_facts",
             "memory_warehouse_facts",
+            "memory_document_facts",
             "memory_configuration_versions",
             "memory_context_daily",
             "memory_daily_snapshots",
@@ -1091,8 +1155,9 @@ class MemoryMongoStore:
             "memory_quarantine",
             "memory_integrity_runs",
         )
+        # Conteggio dai metadati: si chiede a ogni giro, non deve scorrere tutto.
         return {
-            name: await self._database[name].count_documents({})
+            name: await self._database[name].estimated_document_count()
             for name in names
         }
 

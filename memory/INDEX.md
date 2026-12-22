@@ -23,8 +23,9 @@ aperti. Non contiene credenziali o istruzioni segrete.
   iniziato. La revoca mirata dell'account Admin applicata il 6 agosto 2026 e
   una misura isolata e non rende completa la Fase 4.
 - Le Fasi 0-6 della Memoria operativa sono implementate e testate localmente,
-  ma sulla VPS il servizio non e installato, il momento zero non e scelto e la
-  raccolta non e attiva.
+  ma sulla VPS il servizio non e installato e la raccolta non e attiva. Dal 22
+  dicembre 2026 il codice sa caricare anche i mesi passati (`load-history`):
+  momento zero previsto il 26 marzo 2026.
 - Il rollout della Memoria resta bloccato fino al completamento del gate MongoDB
   SCRAM previsto dalla Fase 3 del P1.
 

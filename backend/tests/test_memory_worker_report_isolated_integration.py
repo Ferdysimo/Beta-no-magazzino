@@ -215,6 +215,7 @@ def test_report_collector_is_temporal_idempotent_and_source_safe():
                 "memory_order_facts": 0,
                 "memory_report_facts": 4,
                 "memory_warehouse_facts": 0,
+                "memory_document_facts": 0,
                 "memory_configuration_versions": 0,
                 "memory_context_daily": 0,
                 "memory_daily_snapshots": 0,

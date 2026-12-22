@@ -15,7 +15,8 @@ funzioni, senza diventare una dipendenza del lavoro quotidiano dei locali.
 
 ## 1. Obiettivi
 
-- Raccogliere nuovi dati dal momento zero, senza backfill dello storico precedente.
+- Raccogliere i dati dal momento zero in poi. Dal 22 dicembre 2026 il momento zero
+  puo essere nel passato: tutto cio che l'app conserva ancora entra nella Memoria.
 - Conservare sempre il dato originale insieme alla sua interpretazione strutturata.
 - Rendere i dati futuri rielaborabili con parser, regole e modelli diversi.
 - Ricostruire giornate, andamenti, configurazioni e catene logistiche.
@@ -32,7 +33,8 @@ funzioni, senza diventare una dipendenza del lavoro quotidiano dei locali.
 - La prima versione non espone pagine, grafici, previsioni o assistenti AI.
 - La prima versione non converte MongoDB in replica set e non introduce transazioni
   nei flussi operativi.
-- Non viene recuperato o reinterpretato alcun dato precedente al momento zero.
+- Non viene recuperato alcun dato precedente al momento zero, ne inventato cio che
+  l'app non conserva piu.
 
 ## 3. Invarianti architetturali
 
@@ -72,6 +74,8 @@ Applicazione -X-> dipendenza dalla Memoria
 - Fornitori collegati a carichi, prodotti e richieste.
 - Locali e configurazioni operative.
 - Dizionari paste, prezzi e regole di conversione.
+- Fatture dei locali, versamenti e chiusure: solo i dati scritti (locale, data,
+  fornitore, DDT, descrizione, tipo, chi ha caricato), mai le foto.
 - Login, logout, dispositivo, scheda e locale effettivo, quando disponibili.
 - Percorsi principali utilizzati nell'app, in forma compatta e best effort.
 - Versioni backend/frontend e deploy attivi.
@@ -82,12 +86,8 @@ Applicazione -X-> dipendenza dalla Memoria
 
 ### 4.2 Dati esclusi
 
-- Fatture locali.
 - Fatture globali.
-- Versamenti.
-- Chiusure e relative immagini.
-- Foto delle fatture.
-- Foto dei DDT e dei carichi.
+- Foto di fatture, versamenti, chiusure, DDT e carichi, compresi i nomi dei file.
 - Password e hash delle password.
 - JWT, cookie, codici Report, chiavi e segreti.
 - Testo digitato prima del salvataggio.
@@ -99,10 +99,11 @@ operativa esistente. Semplicemente non vengono copiate nella Memoria.
 Dal 22 dicembre 2026 l'app conserva in `archived_invoices`,
 `archived_versamenti`, `archived_chiusure` e `archived_carichi_magazzino` i dati
 con piu di 90 giorni, senza foto. Il titolare vuole una Memoria che copra
-l'intera operativita: se includere anche fatture, versamenti e chiusure e una
-decisione ancora da confermare. Prima dell'attivazione l'adapter magazzino deve
-leggere anche `archived_carichi_magazzino`, altrimenti un carico archiviato
-risulta scomparso dalla fonte.
+l'intera operativita: fatture, versamenti e chiusure sono quindi inclusi
+(`memory_document_facts`). Ogni giro legge prima la collezione viva e poi il suo
+archivio: una riga archiviata resta la stessa, non risulta scomparsa e non crea
+una versione nuova. L'app salva importo 0 quando la fattura non lo riporta: la
+Memoria lo tratta come assente.
 
 ### 4.3 DDT
 
@@ -268,7 +269,19 @@ frontend_version
 
 Il worker ignora tutto cio che precede `activated_at_utc`.
 
-Al momento zero acquisisce solo una baseline, non uno storico:
+L'istante puo essere nel passato. In quel caso `load-history` porta dentro i mesi
+gia trascorsi prima di avviare il servizio: `archived_orders` si legge un giorno
+alla volta tramite l'indice locale + data, perche un solo intervallo su tutto lo
+storico obbligherebbe Mongo a riordinare l'intero archivio a ogni batch. Le
+fotografie giornaliere partono soltanto quando ogni fonte e stata letta tutta
+almeno una volta.
+
+Limite noto: locali, listini e configurazioni del passato non hanno uno storico.
+Per le giornate precedenti all'installazione valgono quelli presenti al
+caricamento; i prezzi di paste e bevande restano quelli salvati nel Report del
+giorno.
+
+Al momento zero acquisisce inoltre una baseline:
 
 - locali e configurazioni attive;
 - dizionari e prezzi attivi;
@@ -448,6 +461,11 @@ Per ogni taglio vengono conservati:
 
 Questo permette confronti assoluti, medi giornalieri e rapportati alle paste.
 
+Regola confermata dal titolare il 22 dicembre 2026: caselle spicci vuote in un
+Report compilato significano che quel giorno non sono stati aperti rotoli, quindi
+zero e non dato mancante. Se il Report non e stato compilato (locale chiuso) il
+valore resta sconosciuto e la giornata non entra nelle medie.
+
 ### 11.4 Bevande
 
 - sigla e identificativo canonico;
@@ -455,7 +473,10 @@ Questo permette confronti assoluti, medi giornalieri e rapportati alle paste.
 - unita normalizzate;
 - unita per cassa valida in quel momento;
 - ingressi, scarti, mattina, sera e vendite;
-- prezzo e versione del catalogo.
+- prezzo salvato quel giorno nel Report; il catalogo fisso vale solo se manca.
+
+Le bevande valgono per tutti i locali. Una sigla non scritta non blocca il totale:
+la cassa sera usa la stessa somma del Report.
 
 ### 11.5 Magazzino
 
@@ -519,7 +540,8 @@ Per ogni locale e giornata chiusa viene prodotto uno snapshot contenente:
 - paste originali e composizione normalizzata;
 - annotazioni paste per segnale, frammenti sconosciuti e probabili gruppi pager;
 - Report completo;
-- cash e spicci per taglio;
+- cash per voce e spicci per taglio;
+- fatture per fornitore, versamenti e chiusure per tipo;
 - bevande, scarti e valori di magazzino;
 - richieste create, evase, annullate e in errore;
 - merce ricevuta e merce inviata al locale;
@@ -766,6 +788,8 @@ La Fase 4 aggiunge il collector one-shot delle configurazioni:
 La Fase 5 aggiunge gli snapshot giornalieri:
 
 - contesto calendario per ogni giornata chiusa;
+- ricalcolo di ieri ogni ora e, negli altri turni, della giornata ricalcolata da
+  piu tempo: cosi entrano anche correzioni e fatture arrivate dopo;
 - snapshot per locale e snapshot globale del magazzino;
 - stato `complete` o `partial` senza inventare valori mancanti;
 - gap persistenti che vengono risolti quando la fonte torna disponibile;
@@ -824,6 +848,7 @@ memory/operational-memory/MEMORY_PHASE6_RUNBOOK.md
 - Dedupe tra ordini attivi e archiviati.
 - Record malformato in quarantena senza bloccare il batch.
 - Nessun dato precedente al momento zero.
+- Storico caricato giorno per giorno, interrotto e ripreso senza doppioni.
 - Nessun segreto nel raw sanificato.
 
 ### 22.3 Domini
@@ -839,7 +864,8 @@ memory/operational-memory/MEMORY_PHASE6_RUNBOOK.md
 - Carico con DDT strutturato e foto esclusa.
 - Movimento stock con prima/delta/dopo e causale.
 - Configurazione e dizionario cambiati durante un periodo.
-- Fatture, versamenti e chiusure assenti dalla Memoria.
+- Fatture, versamenti e chiusure senza foto, anche dopo l'archiviazione.
+- Cassa sera uguale a quella dell'app, con giornate vecchie e nuove.
 
 ### 22.4 Guasti e risorse
 
@@ -1009,11 +1035,12 @@ spostata o cancellata senza migrare dati operativi.
 
 ### 27.3 Attivazione da momento zero
 
-Non fare backfill storico nella prima versione. Si sceglie un istante esplicito,
-idealmente dopo il reset notturno e prima del servizio:
+Nota del 22 dicembre 2026: il progetto iniziale escludeva lo storico. Il titolare
+lo vuole, quindi il momento zero si sceglie nel passato e i mesi trascorsi entrano
+con `load-history` (sezione 8). In ogni caso si sceglie un istante esplicito:
 
 ```text
-activated_at_rome = 2026-xx-xx 06:00 Europe/Rome
+activated_at_rome = 2026-03-26 00:00 Europe/Rome
 ```
 
 Da quel momento il worker registra un `memory_epoch` e acquisisce solo una
@@ -1076,8 +1103,6 @@ pasta_dictionary
 Da lasciare fuori all'inizio:
 
 - immagini;
-- fatture;
-- chiusure fotografate;
 - meteo;
 - AI o previsioni;
 - errori frontend grezzi lunghi;

@@ -84,6 +84,7 @@ class MemorySettings:
     max_source_latency_ms: int
     max_memory_storage_mb: int
     snapshot_interval_seconds: int
+    min_free_disk_mb: int = 10240
 
     @classmethod
     def from_env(
@@ -183,9 +184,9 @@ class MemorySettings:
             ),
             batch_size=_as_int(
                 values.get("MEMORY_BATCH_SIZE"),
-                default=50,
+                default=100,
                 minimum=1,
-                maximum=100,
+                maximum=500,
                 name="MEMORY_BATCH_SIZE",
             ),
             overlap_seconds=_as_int(
@@ -226,10 +227,17 @@ class MemorySettings:
             ),
             max_memory_storage_mb=_as_int(
                 values.get("MEMORY_MAX_STORAGE_MB"),
-                default=1024,
+                default=10240,
                 minimum=32,
                 maximum=102400,
                 name="MEMORY_MAX_STORAGE_MB",
+            ),
+            min_free_disk_mb=_as_int(
+                values.get("MEMORY_MIN_FREE_DISK_MB"),
+                default=10240,
+                minimum=1024,
+                maximum=1048576,
+                name="MEMORY_MIN_FREE_DISK_MB",
             ),
             snapshot_interval_seconds=_as_int(
                 values.get("MEMORY_SNAPSHOT_INTERVAL_SECONDS"),
@@ -274,5 +282,6 @@ class MemorySettings:
             "circuit_breaker_failures": self.circuit_breaker_failures,
             "max_source_latency_ms": self.max_source_latency_ms,
             "max_memory_storage_mb": self.max_memory_storage_mb,
+            "min_free_disk_mb": self.min_free_disk_mb,
             "snapshot_interval_seconds": self.snapshot_interval_seconds,
         }

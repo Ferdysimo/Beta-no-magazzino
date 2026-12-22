@@ -1,12 +1,15 @@
 from datetime import datetime, timezone
+from typing import Optional
 
 from .config import MemoryConfigurationError, MemorySettings
 from .sources import (
     CONFIGURATION_STREAMS,
+    DOCUMENT_STREAMS,
     ORDER_STREAMS,
     REPORT_STREAMS,
     WAREHOUSE_STREAMS,
     collect_configuration_stream,
+    collect_document_stream,
     collect_order_stream,
     collect_report_stream,
     collect_warehouse_stream,
@@ -25,6 +28,15 @@ def _activation_datetime(settings: MemorySettings) -> datetime:
     return datetime.fromisoformat(
         settings.activation_epoch_utc.replace("Z", "+00:00")
     ).astimezone(timezone.utc)
+
+
+def _selected(streams, only_streams: Optional[set[str]]):
+    """Il caricamento dello storico legge solo le fonti che gli mancano."""
+    return [
+        stream
+        for stream in streams
+        if only_streams is None or stream.key in only_streams
+    ]
 
 
 async def _verify_collection_permissions(
@@ -64,7 +76,11 @@ async def _verify_collection_permissions(
     return {"source": source_roles, "memory": target_roles}
 
 
-async def collect_orders_once(settings: MemorySettings) -> dict:
+async def collect_orders_once(
+    settings: MemorySettings,
+    *,
+    only_streams: Optional[set[str]] = None,
+) -> dict:
     settings.require_collection_activation()
     source = ReadOnlyMongoSource(
         settings.source_mongo_url,
@@ -126,7 +142,7 @@ async def collect_orders_once(settings: MemorySettings) -> dict:
         )
         try:
             streams = []
-            for stream in ORDER_STREAMS:
+            for stream in _selected(ORDER_STREAMS, only_streams):
                 streams.append(
                     await collect_order_stream(
                         source,
@@ -170,7 +186,11 @@ async def collect_orders_once(settings: MemorySettings) -> dict:
         store.close()
 
 
-async def collect_report_once(settings: MemorySettings) -> dict:
+async def collect_report_once(
+    settings: MemorySettings,
+    *,
+    only_streams: Optional[set[str]] = None,
+) -> dict:
     settings.require_collection_activation()
     source = ReadOnlyMongoSource(
         settings.source_mongo_url,
@@ -202,7 +222,7 @@ async def collect_report_once(settings: MemorySettings) -> dict:
         )
         try:
             streams = []
-            for stream in REPORT_STREAMS:
+            for stream in _selected(REPORT_STREAMS, only_streams):
                 streams.append(
                     await collect_report_stream(
                         source,
@@ -242,7 +262,14 @@ async def collect_report_once(settings: MemorySettings) -> dict:
         store.close()
 
 
-async def collect_warehouse_once(settings: MemorySettings) -> dict:
+async def _collect_state_domain_once(
+    settings: MemorySettings,
+    *,
+    domain: str,
+    streams_to_read,
+    collect_stream,
+    only_streams: Optional[set[str]] = None,
+) -> dict:
     settings.require_collection_activation()
     source = ReadOnlyMongoSource(
         settings.source_mongo_url,
@@ -270,13 +297,13 @@ async def collect_warehouse_once(settings: MemorySettings) -> dict:
         )
         lease_owner = await store.acquire_collector_lease(
             epoch_id=epoch["id"],
-            collector="warehouse",
+            collector=domain,
         )
         try:
             streams = []
-            for stream in WAREHOUSE_STREAMS:
+            for stream in _selected(streams_to_read, only_streams):
                 streams.append(
-                    await collect_warehouse_stream(
+                    await collect_stream(
                         source,
                         store,
                         epoch=epoch,
@@ -288,11 +315,11 @@ async def collect_warehouse_once(settings: MemorySettings) -> dict:
         finally:
             await store.release_collector_lease(
                 epoch_id=epoch["id"],
-                collector="warehouse",
+                collector=domain,
                 owner_id=lease_owner,
             )
         return {
-            "mode": "collect_warehouse_once",
+            "mode": f"collect_{domain}_once",
             "started_at_utc": started_at.isoformat(),
             "finished_at_utc": datetime.now(timezone.utc).isoformat(),
             "epoch": {
@@ -315,7 +342,39 @@ async def collect_warehouse_once(settings: MemorySettings) -> dict:
         store.close()
 
 
-async def collect_configuration_once(settings: MemorySettings) -> dict:
+async def collect_warehouse_once(
+    settings: MemorySettings,
+    *,
+    only_streams: Optional[set[str]] = None,
+) -> dict:
+    return await _collect_state_domain_once(
+        settings,
+        domain="warehouse",
+        streams_to_read=WAREHOUSE_STREAMS,
+        collect_stream=collect_warehouse_stream,
+        only_streams=only_streams,
+    )
+
+
+async def collect_documents_once(
+    settings: MemorySettings,
+    *,
+    only_streams: Optional[set[str]] = None,
+) -> dict:
+    return await _collect_state_domain_once(
+        settings,
+        domain="documents",
+        streams_to_read=DOCUMENT_STREAMS,
+        collect_stream=collect_document_stream,
+        only_streams=only_streams,
+    )
+
+
+async def collect_configuration_once(
+    settings: MemorySettings,
+    *,
+    only_streams: Optional[set[str]] = None,
+) -> dict:
     settings.require_collection_activation()
     source = ReadOnlyMongoSource(
         settings.source_mongo_url,
@@ -347,7 +406,7 @@ async def collect_configuration_once(settings: MemorySettings) -> dict:
         )
         try:
             streams = []
-            for stream in CONFIGURATION_STREAMS:
+            for stream in _selected(CONFIGURATION_STREAMS, only_streams):
                 streams.append(
                     await collect_configuration_stream(
                         source,

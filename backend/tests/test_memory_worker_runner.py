@@ -272,6 +272,38 @@ def test_resource_guard_stops_before_storage_limit(monkeypatch):
         asyncio.run(runner.check_runtime_resources(settings))
 
 
+def test_resource_guard_stops_when_the_server_disk_is_almost_full(monkeypatch):
+    settings = MemorySettings.from_env(_env(MEMORY_MIN_FREE_DISK_MB="5120"))
+    free = {"bytes": 5119 * 1024 * 1024}
+
+    class FakeConnection:
+        def __init__(self, *_args, **_kwargs):
+            pass
+
+        async def ping(self):
+            return None
+
+        async def database_stats(self):
+            return {
+                "storage_size_bytes": 1,
+                "index_size_bytes": 1,
+                "disk_free_bytes": free["bytes"],
+            }
+
+        def close(self):
+            return None
+
+    monkeypatch.setattr(runner, "ReadOnlyMongoSource", FakeConnection)
+    monkeypatch.setattr(runner, "MemoryMongoStore", FakeConnection)
+
+    with pytest.raises(runner.MemoryResourceGuardError, match="disco"):
+        asyncio.run(runner.check_runtime_resources(settings))
+    free["bytes"] = 5120 * 1024 * 1024
+    assert asyncio.run(runner.check_runtime_resources(settings))[
+        "disk_free_mb"
+    ] == 5120
+
+
 def test_resource_guard_stops_before_source_latency_limit(monkeypatch):
     settings = MemorySettings.from_env(_env(
         MEMORY_MAX_SOURCE_LATENCY_MS="50",

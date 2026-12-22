@@ -449,21 +449,20 @@ sudo systemctl stop pastasciutta-memory.service
 
 ## 11. Scelta del momento zero
 
-Il momento zero e il primo istante ufficiale della Memoria. Non viene eseguito
-backfill precedente.
+Il momento zero e il primo istante ufficiale della Memoria. Il titolare vuole
+anche i mesi gia trascorsi, quindi si sceglie nel passato: l'inizio della prima
+giornata con comande ancora in archivio. Sulla VPS la prima comanda e del 26 marzo
+2026, percio il momento zero previsto e la mezzanotte di Roma di quel giorno:
+
+```text
+2026-03-25T23:00:00Z
+```
 
 Sceglierlo:
 
 - dopo dry-run riuscito;
-- preferibilmente dopo il reset notturno e prima dell'inizio del servizio;
 - quando backend e Mongo sono sani;
 - una sola volta.
-
-Ricavare l'istante UTC soltanto al momento dell'attivazione:
-
-```bash
-date -u +'%Y-%m-%dT%H:%M:%SZ'
-```
 
 Con `sudoedit /etc/pastasciutta/memory.env` impostare:
 
@@ -475,6 +474,43 @@ MEMORY_ACTIVATION_EPOCH_UTC=<ISTANTE_UTC_SCELTO>
 
 Non cambiare l'epoch dopo la prima scrittura. Il worker rifiuta un epoch diverso
 se ne esiste gia uno attivo.
+
+### 11.1 Caricamento dello storico
+
+Da eseguire una volta, a locali chiusi e con il servizio Memoria ancora fermo:
+
+```bash
+sudo systemctl is-active pastasciutta-memory.service
+
+sudo -u pastasciutta-memory bash -c '
+  set -a
+  source /etc/pastasciutta/memory.env
+  set +a
+  cd /opt/pastasciutta/backend
+  exec nice -n 10 /opt/pastasciutta/backend/venv/bin/python -m memory_worker load-history
+'
+```
+
+Il primo comando deve rispondere `inactive`. Il caricamento:
+
+- mostra ogni mezzo minuto fino a che giorno sono arrivate le comande;
+- legge soltanto dal database dell'app e fa una pausa dopo ogni batch;
+- alla fine costruisce le fotografie di tutte le giornate passate;
+- si ferma da solo se Mongo rallenta oltre `MEMORY_MAX_SOURCE_LATENCY_MS`, se la
+  Memoria supera `MEMORY_MAX_STORAGE_MB` o se sul disco restano meno di
+  `MEMORY_MIN_FREE_DISK_MB`;
+- si puo interrompere con `Ctrl+C` e rilanciare con lo stesso comando: riparte da
+  dove era arrivato, senza doppioni. Vale anche se cade la connessione SSH.
+
+In prova, su una copia locale, nove mesi di storico sono entrati in 45 minuti. Sulla
+VPS, con le pause e un processore diverso, prevedere tra una e due ore.
+
+Risultato richiesto: `"status": "complete"`, `"pending_streams": []` e
+`"quarantined": 0`. Con quarantena diversa da zero fermarsi e capire quali righe
+sono state scartate prima di avviare il servizio.
+
+`STOP`: se durante il caricamento l'app rallenta, interrompere con `Ctrl+C` e
+riprendere un'altra sera.
 
 ## 12. Prima raccolta osservata
 
@@ -551,8 +587,9 @@ Risultato minimo:
 - nessun errore ripetuto nei log;
 - backend e Mongo senza rallentamenti percepibili.
 
-Il primo giorno puo non avere ancora snapshot: finche non esiste una giornata
-chiusa successiva all'epoch, il runner registra uno skip innocuo.
+Se lo storico non e stato caricato tutto, le fotografie restano in attesa e il
+runner registra lo skip innocuo `history_still_loading`: il servizio completa
+comunque il caricamento da solo, ma molto piu lentamente.
 
 ## 13. Osservazione per 24-48 ore
 
@@ -586,15 +623,20 @@ Se il worker viene fermato, alla ripresa recupera dai watermark e completa una
 giornata snapshot mancante per intervallo.
 
 Una giornata e coperta quando ogni fonte ha finito un giro iniziato dopo la
-mezzanotte. Gli archivi si rileggono dagli ultimi 7 giorni in poi: con 2.500
-comande al giorno e i limiti del template un giro dura circa 6 ore. E quindi
-normale che la fotografia di ieri resti `partial` al mattino e diventi `complete`
-nella giornata. Se resta `partial` la sera, leggere `incomplete_cycles` nei gap.
+mezzanotte. Gli archivi si rileggono dagli ultimi 7 giorni in poi: con i volumi
+attuali e i limiti del template un giro dura circa 4 ore. E quindi normale che la
+fotografia di ieri sia `partial` di notte e diventi `complete` entro le prime ore
+del mattino. Se resta `partial` la sera, leggere `incomplete_cycles` nei gap.
 
-Spazio: in prova ogni comanda occupa circa 1,8 KB. Con 2.500 comande al giorno le
-sole comande raggiungono in circa 235 giorni il limite di 1 GB del template
-(`MEMORY_MAX_STORAGE_MB`); oltre il limite la raccolta si ferma. Controllare lo
-spazio ogni mese e alzare il limite, disco permettendo, prima di arrivarci.
+Non alzare `MEMORY_BATCH_SIZE` senza rivedere `CPUQuota`: in prova un giro con 200
+righe per fonte consuma circa 6 secondi di processore, cioe tutta la quota del 10%
+al minuto; con 100 ne consuma circa la meta.
+
+Spazio: in prova nove mesi di storico occupano circa 1,5 GB, indici compresi, e la
+crescita e di circa 2 GB l'anno. Il limite del template (`MEMORY_MAX_STORAGE_MB`,
+10 GB) basta per circa quattro anni. La raccolta si ferma anche se sul disco del
+server restano meno di 10 GB liberi (`MEMORY_MIN_FREE_DISK_MB`): la Memoria non
+deve mai togliere spazio all'app. Controllare lo spazio ogni mese.
 
 ## 14. Abilitazione definitiva
 
@@ -655,6 +697,7 @@ Il rollout e concluso solo quando:
 - backup e checksum esistono;
 - dry-run ha eseguito piu cicli senza scritture;
 - epoch e stato scelto una volta;
+- storico caricato con `status: complete` e quarantena a zero;
 - prima raccolta, watermark e quarantena sono verificati;
 - almeno una giornata chiusa ha snapshot o gap spiegati;
 - 24-48 ore non mostrano impatto sul backend;

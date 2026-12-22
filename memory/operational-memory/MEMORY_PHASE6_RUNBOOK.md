@@ -78,17 +78,20 @@ eseguiti in sequenza per mantenere basso il carico.
 
 Dopo un fermo di piu giorni, gli snapshot recuperano prima la giornata mancante
 piu vecchia dal momento zero, una per intervallo. Terminato il recupero, il
-runner torna a ricontrollare l'ultima giornata chiusa per eventuali correzioni.
+runner ricontrolla l'ultima giornata chiusa ogni ora e, negli altri turni, la
+giornata passata ricalcolata da piu tempo. Nessuna fotografia parte finche ogni
+fonte non e stata letta tutta almeno una volta.
 
 ## Limiti configurabili
 
 ```text
 MEMORY_POLL_SECONDS=60
-MEMORY_BATCH_SIZE=50
+MEMORY_BATCH_SIZE=100
 MEMORY_MAX_BACKOFF_SECONDS=900
 MEMORY_CIRCUIT_BREAKER_FAILURES=5
 MEMORY_MAX_SOURCE_LATENCY_MS=500
-MEMORY_MAX_STORAGE_MB=1024
+MEMORY_MAX_STORAGE_MB=10240
+MEMORY_MIN_FREE_DISK_MB=10240
 MEMORY_SNAPSHOT_INTERVAL_SECONDS=900
 ```
 

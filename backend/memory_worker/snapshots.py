@@ -16,17 +16,29 @@ from .config import MemorySettings
 from .context import CONTEXT_VERSION, build_calendar_context
 from .sources import (
     CONFIGURATION_STREAMS,
+    DOCUMENT_STREAMS,
     ORDER_STREAMS,
     REPORT_STREAMS,
     WAREHOUSE_STREAMS,
     pasta_annotation_meanings_from_documents,
 )
+from .sources.cycles import first_scan_complete
 from .stores import MemoryMongoStore
 from .stores.mongo import classify_authenticated_roles
 
 ROME_TZ = ZoneInfo("Europe/Rome")
-SNAPSHOT_VERSION = 3
+SNAPSHOT_VERSION = 4
 MAX_FACTS_PER_DOMAIN = 10000
+# Ieri si ricalcola ogni ora; negli altri turni tocca, una alla volta, alle
+# giornate passate: cosi entrano anche Report e fatture corretti dopo.
+LAST_DAY_REFRESH = timedelta(hours=1)
+ALL_STREAMS = (
+    *ORDER_STREAMS,
+    *REPORT_STREAMS,
+    *WAREHOUSE_STREAMS,
+    *DOCUMENT_STREAMS,
+    *CONFIGURATION_STREAMS,
+)
 
 
 def _closed_business_date(value: Optional[str] = None) -> str:
@@ -44,7 +56,10 @@ async def _next_automatic_business_date(
     *,
     epoch: dict,
     today_rome: Optional[date] = None,
+    now: Optional[datetime] = None,
+    missing_only: bool = False,
 ) -> Optional[str]:
+    current_time = now or datetime.now(timezone.utc)
     today = today_rome or datetime.now(ROME_TZ).date()
     first_date = epoch["activated_at"].astimezone(ROME_TZ).date()
     last_closed = today - timedelta(days=1)
@@ -58,18 +73,51 @@ async def _next_automatic_business_date(
             "scope_id": "warehouse",
             "is_current": True,
         },
-        {"_id": 0, "business_date": 1},
+        {"_id": 0, "business_date": 1, "last_recomputed_at": 1},
         limit=10000,
     )
+    never = datetime.min.replace(tzinfo=timezone.utc)
     built_dates = {
-        item["business_date"] for item in existing if item.get("business_date")
+        item["business_date"]: item.get("last_recomputed_at") or never
+        for item in existing
+        if item.get("business_date")
     }
     candidate = first_date
     while candidate <= last_closed:
         if candidate.isoformat() not in built_dates:
             return candidate.isoformat()
         candidate += timedelta(days=1)
-    return last_closed.isoformat()
+    if missing_only:
+        return None
+    last_day = last_closed.isoformat()
+    if current_time - built_dates[last_day] >= LAST_DAY_REFRESH:
+        return last_day
+    return min(
+        (
+            business_date
+            for business_date in built_dates
+            if first_date.isoformat() <= business_date <= last_day
+        ),
+        key=lambda business_date: (built_dates[business_date], business_date),
+    )
+
+
+async def _streams_never_completed(
+    store: MemoryMongoStore,
+    *,
+    epoch: dict,
+) -> list[str]:
+    rows = await store.read_memory_documents(
+        "memory_watermarks",
+        {"epoch_id": epoch["id"]},
+        {"_id": 0},
+    )
+    watermarks = {row["source"]: row for row in rows if row.get("source")}
+    return [
+        stream.key
+        for stream in ALL_STREAMS
+        if not first_scan_complete(watermarks.get(stream.key) or {})
+    ]
 
 
 def _date_end_utc(business_date: str) -> datetime:
@@ -113,6 +161,7 @@ def _coverage_for_domain(
     *,
     day_end: datetime,
 ) -> dict:
+    stream_keys = list(stream_keys)
     missing = []
     incomplete = []
     stale = []
@@ -134,7 +183,7 @@ def _coverage_for_domain(
         "status": (
             "covered" if not missing and not incomplete and not stale else "partial"
         ),
-        "expected_streams": list(stream_keys),
+        "expected_streams": stream_keys,
         "missing_watermarks": missing,
         "incomplete_cycles": incomplete,
         "stale_watermarks": stale,
@@ -175,7 +224,6 @@ def _beverage_summary(
     facts: list[dict],
     *,
     expected_codes: set[str],
-    applicable: bool,
 ) -> dict:
     rows = {}
     revenue = 0
@@ -188,6 +236,7 @@ def _beverage_summary(
             "sold_quantity_decimal": fact.get("sold_quantity_decimal"),
             "revenue_cents": fact.get("revenue_cents"),
             "unit_price_cents": fact.get("unit_price_cents"),
+            "price_source": (fact.get("quality") or {}).get("price_source"),
             "waste": ((fact.get("inventory_fields") or {}).get("scarti")),
         }
         if fact.get("revenue_cents") is None:
@@ -195,21 +244,75 @@ def _beverage_summary(
         else:
             revenue += int(fact["revenue_cents"])
     observed_codes = set(rows)
-    if not applicable:
-        status = "not_applicable"
-        missing_codes = []
+    if not rows:
+        status = "missing"
+    elif unknown_revenue:
+        status = "partial"
     else:
-        missing_codes = sorted(expected_codes - observed_codes)
-        status = "complete" if not missing_codes and not unknown_revenue else "partial"
+        status = "complete"
     return {
         "status": status,
-        "applicable": applicable,
-        "expected_codes": sorted(expected_codes) if applicable else [],
+        "expected_codes": sorted(expected_codes),
         "observed_codes": sorted(observed_codes),
-        "missing_codes": missing_codes,
+        # Una sigla non scritta non blocca il totale: anche il Report la salta.
+        "missing_codes": sorted(expected_codes - observed_codes),
         "unknown_revenue_codes": sorted(unknown_revenue),
         "rows": dict(sorted(rows.items())),
         "observed_revenue_cents": revenue,
+    }
+
+
+def _spicci_summary(cash: Optional[dict]) -> dict:
+    """Spicci vuoti in un Report compilato: nessun rotolo aperto quel giorno."""
+    if not cash or not cash.get("report_compiled"):
+        return {
+            "status": "report_not_compiled",
+            "total_cents": None,
+            "opened_by_denomination": {},
+        }
+    spicci = cash.get("spicci") or {}
+    total = int(spicci.get("total_cents") or 0)
+    return {
+        "status": "opened" if total else "none_opened",
+        "total_cents": total,
+        "opened_by_denomination": {
+            field: row.get("opened_decimal")
+            for field, row in (spicci.get("rows") or {}).items()
+        },
+    }
+
+
+def _documents_summary(documents: list[dict]) -> dict:
+    invoices = [
+        item for item in documents if item.get("fact_kind") == "invoice_state"
+    ]
+    deposits = [
+        item for item in documents if item.get("fact_kind") == "deposit_state"
+    ]
+    closings = [
+        item for item in documents if item.get("fact_kind") == "closing_state"
+    ]
+    amounts = [
+        int(item["amount_cents"])
+        for item in invoices
+        if item.get("amount_cents") is not None
+    ]
+    return {
+        "invoices": {
+            "count": len(invoices),
+            "by_supplier": dict(sorted(Counter(
+                str(item.get("supplier_name") or "") for item in invoices
+            ).items())),
+            "amount_recorded_count": len(amounts),
+            "recorded_amount_cents": sum(amounts) if amounts else None,
+        },
+        "deposits": {"count": len(deposits)},
+        "closings": {
+            "count": len(closings),
+            "by_type": dict(sorted(Counter(
+                str(item.get("closing_type") or "") for item in closings
+            ).items())),
+        },
     }
 
 
@@ -549,6 +652,16 @@ async def _restaurant_snapshot(
             "valid_to": None,
         },
     )
+    documents = await _read(
+        store,
+        "memory_document_facts",
+        {
+            **common,
+            "fact_kind": {"$ne": "source_state_disappeared"},
+            "valid_to": None,
+        },
+        sort=[("fact_kind", 1), ("source_id", 1)],
+    )
 
     if pasta_dictionary is not None:
         annotation_pasta_codes = {
@@ -568,25 +681,27 @@ async def _restaurant_snapshot(
         annotation_pasta_codes = None
         annotation_dictionary_source = "worker_default_codes"
 
-    username = str((configuration or {}).get("username") or "")
-    location = str((configuration or {}).get("location") or "")
-    beverage_applicable = (
-        username.casefold() == "flaminio" or location.casefold() == "flaminio"
-    )
     beverage_summary = _beverage_summary(
         beverages,
         expected_codes=expected_beverage_codes,
-        applicable=beverage_applicable,
     )
     cash_before_beverages = cash.get("cash_before_beverages_cents") if cash else None
+    # Stessa somma del Report: senza righe bevande la cassa sera resta valida.
     cash_sera = None
-    if cash_before_beverages is not None and beverage_summary["status"] in {
-        "complete",
-        "not_applicable",
-    }:
+    if (
+        cash_before_beverages is not None
+        and beverage_summary["status"] != "partial"
+    ):
         cash_sera = int(cash_before_beverages) + int(
             beverage_summary["observed_revenue_cents"]
         )
+    report_compiled = bool((cash or {}).get("report_compiled"))
+    orders_summary = _orders_summary(
+        order_states,
+        order_deletions,
+        order_modifications,
+    )
+    had_activity = bool(orders_summary["valid_count"] or report_compiled)
 
     day_end = _date_end_utc(business_date)
     domain_coverage = {
@@ -605,6 +720,11 @@ async def _restaurant_snapshot(
             (stream.key for stream in WAREHOUSE_STREAMS),
             day_end=day_end,
         ),
+        "documents": _coverage_for_domain(
+            watermarks,
+            (stream.key for stream in DOCUMENT_STREAMS),
+            day_end=day_end,
+        ),
         "configuration": _coverage_for_domain(
             watermarks,
             (stream.key for stream in CONFIGURATION_STREAMS),
@@ -620,11 +740,20 @@ async def _restaurant_snapshot(
                 "details": {},
             }
         )
-    if cash is None:
+    # Locale chiuso (niente comande e niente Report): non manca nulla.
+    if had_activity and not report_compiled:
         gaps.append(
             {
                 "code": "cash_daily_missing",
                 "severity": "error",
+                "details": {"row_present": cash is not None},
+            }
+        )
+    if report_compiled and beverage_summary["status"] == "missing":
+        gaps.append(
+            {
+                "code": "beverage_daily_missing",
+                "severity": "warning",
                 "details": {},
             }
         )
@@ -634,7 +763,6 @@ async def _restaurant_snapshot(
                 "code": "beverage_daily_partial",
                 "severity": "warning",
                 "details": {
-                    "missing_codes": beverage_summary["missing_codes"],
                     "unknown_revenue_codes": beverage_summary["unknown_revenue_codes"],
                 },
             }
@@ -685,6 +813,7 @@ async def _restaurant_snapshot(
         *_fact_references("memory_warehouse_facts", request_disappearances),
         *_fact_references("memory_warehouse_facts", request_movements),
         *_fact_references("memory_warehouse_facts", beverage_loads),
+        *_fact_references("memory_document_facts", documents),
     ]
     snapshot = {
         "snapshot_version": SNAPSHOT_VERSION,
@@ -699,6 +828,7 @@ async def _restaurant_snapshot(
         },
         "business_date": business_date,
         "context_id": context_id,
+        "day_status": "activity" if had_activity else "no_activity",
         "configuration": {
             "available": configuration is not None,
             "fact_id": (configuration or {}).get("id"),
@@ -709,11 +839,7 @@ async def _restaurant_snapshot(
             "pasta_annotation_alias_count": len(annotation_aliases or {}),
             "pasta_annotation_meaning_count": len(annotation_meanings or {}),
         },
-        "orders": _orders_summary(
-            order_states,
-            order_deletions,
-            order_modifications,
-        ),
+        "orders": orders_summary,
         "pasta_annotations": _annotation_summary(
             order_states,
             order_deletions,
@@ -725,10 +851,14 @@ async def _restaurant_snapshot(
         "paste": _paste_summary(cash),
         "cash": {
             "status": "available" if cash else "missing",
+            "report_compiled": report_compiled,
+            "fields_cents": {
+                field: value.get("value_cents")
+                for field, value in ((cash or {}).get("cash_fields") or {}).items()
+                if value.get("status") == "valid"
+            },
             "cash_base_cents": (cash or {}).get("cash_base_cents"),
-            "spicci_total_cents": (
-                ((cash or {}).get("spicci") or {}).get("total_cents")
-            ),
+            "spicci": _spicci_summary(cash),
             "cassetto_total_cents": (
                 ((cash or {}).get("cassetto") or {}).get("stock_total_cents")
             ),
@@ -739,6 +869,7 @@ async def _restaurant_snapshot(
             ),
         },
         "beverages": beverage_summary,
+        "documents": _documents_summary(documents),
         "report_audit": {
             "event_count": len(audit),
             "manual_change_count": sum(
@@ -765,7 +896,8 @@ async def _restaurant_snapshot(
             "rules": [
                 {"name": "snapshot", "version": SNAPSHOT_VERSION},
                 {"name": "calendar_context", "version": CONTEXT_VERSION},
-                {"name": "cash_sera", "version": 1},
+                {"name": "cash_sera", "version": 2},
+                {"name": "spicci_empty_means_zero", "version": 1},
                 {
                     "name": "pasta_annotation_parser",
                     "version": ANNOTATION_PARSER_VERSION,
@@ -891,6 +1023,7 @@ async def build_daily_snapshots(
     settings: MemorySettings,
     *,
     business_date: Optional[str] = None,
+    missing_only: bool = False,
 ) -> dict:
     settings.require_collection_activation()
     selected_date = _closed_business_date(business_date) if business_date else None
@@ -922,15 +1055,26 @@ async def build_daily_snapshots(
             activated_at=activation,
         )
         if selected_date is None:
-            selected_date = await _next_automatic_business_date(
-                store,
-                epoch=epoch,
-            )
+            # Finche lo storico entra, una giornata sembrerebbe vuota o a meta.
+            loading = await _streams_never_completed(store, epoch=epoch)
+            if not loading:
+                selected_date = await _next_automatic_business_date(
+                    store,
+                    epoch=epoch,
+                    missing_only=missing_only,
+                )
             if selected_date is None:
                 return {
                     "mode": "build_daily_snapshots",
                     "status": "skipped",
-                    "reason": "no_closed_day_since_activation",
+                    "reason": (
+                        "history_still_loading"
+                        if loading
+                        else "no_missing_day"
+                        if missing_only
+                        else "no_closed_day_since_activation"
+                    ),
+                    "loading_streams": loading,
                     "started_at_utc": started_at.isoformat(),
                     "finished_at_utc": datetime.now(timezone.utc).isoformat(),
                     "epoch_id": epoch["id"],
@@ -1052,6 +1196,7 @@ async def build_daily_snapshots(
                 "memory_order_facts",
                 "memory_report_facts",
                 "memory_warehouse_facts",
+                "memory_document_facts",
             ):
                 rows = await store.read_memory_documents(
                     collection,
@@ -1066,6 +1211,13 @@ async def build_daily_snapshots(
                 candidate_ids.update(
                     item["restaurant_id"] for item in rows if item.get("restaurant_id")
                 )
+            # Amministrazione e Supervisione possono aprire un Report di prova:
+            # non sono locali.
+            candidate_ids -= {
+                restaurant_id
+                for restaurant_id, item in config_by_id.items()
+                if item.get("role") and item["role"] != "restaurant"
+            }
             beverage_catalog = await _read(
                 store,
                 "memory_configuration_versions",

@@ -178,6 +178,17 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 ## 📋 LOG MODIFICHE / CHANGE LOG
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
+### [2026-12-22 11:00 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
+**Tipo**: feature | bugfix | memoria operativa | documentazione
+**File toccati**:
+- `backend/memory_worker/{history,sources/documents}.py` (nuovi), `backend/memory_worker/{__main__,collector,config,contracts,runner,sanitize,snapshots}.py`
+- `backend/memory_worker/sources/{__init__,cycles,orders,report,warehouse}.py`, `backend/memory_worker/stores/mongo.py`, `deploy/memory.env.example`
+- `backend/tests/test_memory_worker_history.py` (nuovo), `backend/tests/test_memory_worker_{foundations,isolated_integration,report,report_isolated_integration,runner,snapshot_isolated_integration,snapshots}.py`
+- `memory/{INDEX,PRD,CHANGELOG_MULTI_AGENT}.md`, `memory/operational-memory/{OPERATIONAL_MEMORY_DESIGN,MEMORY_PHASE6_RUNBOOK,MEMORY_VPS_ROLLOUT_RUNBOOK}.md`
+**Descrizione**: Il titolare vuole una Memoria di tutta l'azienda, mesi passati compresi. (1) Nuovo comando `load-history`: il momento zero puo stare nel passato e lo storico entra una volta sola, interrompibile e ripetibile; `archived_orders` si legge un giorno alla volta, perche con un solo intervallo Mongo riordinava tutto l'archivio a ogni batch. (2) Raccolti i dati scritti di fatture, versamenti e chiusure in `memory_document_facts`, senza foto ne nomi di file, e letti anche gli archivi oltre 90 giorni, carichi compresi, senza finte scomparse. (3) Cassa sera allineata all'app: la Memoria contava le bevande solo a Flaminio e con prezzi fissi, e nei giorni senza listino salvato non contava le paste. (4) Spicci vuoti in un Report compilato valgono zero; Report non compilato resta sconosciuto. (5) Indici mancanti sul database Memoria, limite 10 GB, arresto sotto 10 GB liberi sul disco, 100 righe per giro. (6) Fotografie in attesa finche lo storico non e completo; poi ieri ogni ora e a rotazione le giornate passate. Snapshot v4, regole Report v2, sanificatore v2. Nessuna modifica all'applicazione.
+**Testato**: backend 407 superati e 38 saltati (integrazione isolata e test che richiedono un server attivo); gli 8 test della Memoria su MongoDB temporaneo con `RUN_MEMORY_LIVE_TESTS=1`. Caricamento completo su una copia locale temporanea dei dati, letta dalla VPS in sola lettura e poi cancellata: nove mesi in 44 minuti, 271 giornate, quarantena zero; comande uguali alla fonte per ogni locale e giorno, cassa sera uguale a quella dell'app in tutte le giornate (prima diversa in 326 su 644), documenti tutti presenti. Occupati 1,5 GB; giro normale circa 6 secondi di processore con 200 righe, 1,7 con 50. Non provato sulla VPS.
+**Note per il prossimo agente**: la Memoria resta non installata e bloccata da MongoDB SCRAM. L'app salva importo 0 per ogni fattura, quindi l'importo risulta assente. Configurazioni e nomi dei locali del passato non hanno storico: valgono quelli presenti al caricamento. Una sigla bevanda non scritta non blocca piu il totale. `archived_modification_logs` e `archived_deletion_logs` continuano a non avere un indice adatto. Deploy: basta `git pull`; nessuna build, pip install, riavvio backend, migrazione o variabile dell'app. Le nuove variabili riguardano solo `memory.env`, quando si installera il servizio.
+
 ### [2026-12-22 09:39 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
 **Tipo**: feature | conservazione dati | documenti e magazzino
 **File toccati**:

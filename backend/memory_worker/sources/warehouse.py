@@ -2,7 +2,7 @@ import uuid
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from decimal import Decimal, InvalidOperation
-from typing import Optional
+from typing import Callable, Optional
 from zoneinfo import ZoneInfo
 
 from .cycles import cycle_watermark_fields, event_scan_start
@@ -33,6 +33,13 @@ class WarehouseStream:
     cursor_fields: tuple[str, ...]
     include_pre_epoch: bool = False
     stateful: bool = True
+    # Dopo 90 giorni l'app sposta la riga qui: si legge nello stesso giro, cosi
+    # un documento archiviato non sembra sparito.
+    archive_collection: Optional[str] = None
+
+
+# Campi che l'app aggiunge soltanto quando archivia: non cambiano il documento.
+ARCHIVE_ONLY_FIELDS = frozenset({"archived_at", "removed_images"})
 
 
 WAREHOUSE_STREAMS = (
@@ -75,6 +82,7 @@ WAREHOUSE_STREAMS = (
         "warehouse_load_state",
         ("updated_at", "created_at"),
         ("created_at", "id", "_id"),
+        archive_collection="archived_carichi_magazzino",
     ),
     WarehouseStream(
         "beverage_inventory",
@@ -611,7 +619,12 @@ async def collect_warehouse_stream(
     stream: WarehouseStream,
     batch_size: int,
     captured_at: Optional[datetime] = None,
+    normalize: Optional[Callable] = None,
+    save_version: Optional[Callable] = None,
+    fact_collection_name: str = "memory_warehouse_facts",
 ) -> dict:
+    normalize = normalize or normalize_warehouse_record
+    save_version = save_version or store.save_warehouse_version
     captured = (captured_at or datetime.now(timezone.utc)).astimezone(
         timezone.utc
     )
@@ -636,22 +649,60 @@ async def collect_warehouse_stream(
         if base_query and after_query
         else after_query or base_query
     )
+    sort = [(field, 1) for field in stream.cursor_fields]
+    reading_archive = bool(
+        stream.archive_collection and watermark.get("cursor_in_archive")
+    )
     documents = await source.find_batch(
-        stream.collection,
+        stream.archive_collection if reading_archive else stream.collection,
         query,
         None,
-        sort=[(field, 1) for field in stream.cursor_fields],
+        sort=sort,
         limit=batch_size,
     )
+    observed = [
+        (
+            stream.archive_collection if reading_archive else stream.collection,
+            document,
+        )
+        for document in documents
+    ]
+    if (
+        stream.archive_collection
+        and not reading_archive
+        and len(documents) < batch_size
+    ):
+        # Prima le righe vive, poi l'archivio: chi viene archiviato a meta giro
+        # si incontra comunque in uno dei due posti.
+        reading_archive = True
+        documents = await source.find_batch(
+            stream.archive_collection,
+            base_query,
+            None,
+            sort=sort,
+            limit=batch_size,
+        )
+        observed.extend(
+            (stream.archive_collection, document) for document in documents
+        )
 
     inserted = 0
     duplicates = 0
     quarantined = 0
-    for document in documents:
+    for source_collection, observed_document in observed:
+        document = (
+            {
+                key: value
+                for key, value in observed_document.items()
+                if key not in ARCHIVE_ONLY_FIELDS
+            }
+            if source_collection == stream.archive_collection
+            else observed_document
+        )
         observed_source_id = warehouse_source_id(document, stream)
         if stream.stateful and observed_source_id:
             await store.mark_state_observed(
-                fact_collection_name="memory_warehouse_facts",
+                fact_collection_name=fact_collection_name,
                 epoch_id=epoch["id"],
                 logical_stream=stream.logical_stream,
                 source_id=observed_source_id,
@@ -659,16 +710,16 @@ async def collect_warehouse_stream(
                 observed_at=captured,
             )
         try:
-            source_id, source_timestamp, fact = normalize_warehouse_record(
+            source_id, source_timestamp, fact = normalize(
                 document,
                 stream,
                 captured_at=captured,
                 activation_epoch=activation_epoch,
             )
-            result = await store.save_warehouse_version(
+            result = await save_version(
                 epoch_id=epoch["id"],
                 logical_stream=stream.logical_stream,
-                source_collection=stream.collection,
+                source_collection=source_collection,
                 source_id=source_id,
                 source_timestamp=source_timestamp,
                 captured_at=captured,
@@ -677,7 +728,7 @@ async def collect_warehouse_stream(
             )
             if stream.stateful:
                 await store.mark_state_observed(
-                    fact_collection_name="memory_warehouse_facts",
+                    fact_collection_name=fact_collection_name,
                     epoch_id=epoch["id"],
                     logical_stream=stream.logical_stream,
                     source_id=source_id,
@@ -693,7 +744,7 @@ async def collect_warehouse_stream(
             await store.save_quarantine(
                 epoch_id=epoch["id"],
                 logical_stream=stream.logical_stream,
-                source_collection=stream.collection,
+                source_collection=source_collection,
                 raw_document=document,
                 error=exc,
             )
@@ -702,7 +753,7 @@ async def collect_warehouse_stream(
     disappeared = 0
     if cycle_complete and stream.stateful:
         disappeared = await store.finalize_state_scan(
-            fact_collection_name="memory_warehouse_facts",
+            fact_collection_name=fact_collection_name,
             epoch_id=epoch["id"],
             logical_stream=stream.logical_stream,
             stateful_fact_kinds={stream.event_kind},
@@ -722,6 +773,11 @@ async def collect_warehouse_stream(
         source=stream.key,
         fields={
             "cursor": next_cursor,
+            **(
+                {"cursor_in_archive": reading_archive and not cycle_complete}
+                if stream.archive_collection
+                else {}
+            ),
             "cycle_id": "" if cycle_complete else cycle_id,
             **cycle_watermark_fields(
                 watermark,
@@ -729,7 +785,7 @@ async def collect_warehouse_stream(
                 captured_at=captured,
             ),
             "last_batch_at": captured,
-            "last_batch_seen": len(documents),
+            "last_batch_seen": len(observed),
             "last_batch_inserted": inserted,
             "last_batch_duplicates": duplicates,
             "last_batch_quarantined": quarantined,
@@ -738,7 +794,7 @@ async def collect_warehouse_stream(
     )
     return {
         "source": stream.key,
-        "seen": len(documents),
+        "seen": len(observed),
         "inserted": inserted,
         "duplicates": duplicates,
         "quarantined": quarantined,

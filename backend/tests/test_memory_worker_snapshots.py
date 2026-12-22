@@ -1,13 +1,16 @@
 import asyncio
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
 from memory_worker.context import build_calendar_context
 from memory_worker.snapshots import (
     _annotation_summary,
+    _beverage_summary,
     _closed_business_date,
+    _documents_summary,
     _next_automatic_business_date,
+    _spicci_summary,
 )
 from annotation_semantics import extract_pasta_annotation
 
@@ -66,6 +69,88 @@ def test_automatic_snapshot_date_fills_oldest_missing_day_first():
     )
 
     assert selected == "2026-07-19"
+
+
+def test_automatic_snapshot_refreshes_yesterday_hourly_then_the_oldest():
+    now = datetime(2026, 7, 21, 9, tzinfo=timezone.utc)
+    rebuilt = {
+        "2026-07-18": now - timedelta(days=2),
+        "2026-07-19": now - timedelta(days=3),
+        "2026-07-20": now - timedelta(hours=2),
+    }
+
+    class FakeStore:
+        async def read_memory_documents(self, *_args, **_kwargs):
+            return [
+                {"business_date": day, "last_recomputed_at": moment}
+                for day, moment in rebuilt.items()
+            ]
+
+    def choose(**options):
+        return asyncio.run(_next_automatic_business_date(
+            FakeStore(),
+            epoch={
+                "id": "epoch-1",
+                "activated_at": datetime(2026, 7, 18, 4, tzinfo=timezone.utc),
+            },
+            today_rome=date(2026, 7, 21),
+            now=now,
+            **options,
+        ))
+
+    assert choose(missing_only=True) is None
+    assert choose() == "2026-07-20"
+    rebuilt["2026-07-20"] = now
+    assert choose() == "2026-07-19"
+    rebuilt["2026-07-19"] = now
+    assert choose() == "2026-07-18"
+
+
+def test_spicci_summary_separates_zero_from_a_report_never_written():
+    rows = {"sp5": {"opened_decimal": "2"}, "sp1": {"opened_decimal": "0"}}
+    opened = _spicci_summary({
+        "report_compiled": True,
+        "spicci": {"total_cents": 10000, "rows": rows},
+    })
+    assert opened["status"] == "opened"
+    assert opened["opened_by_denomination"] == {"sp5": "2", "sp1": "0"}
+    none = _spicci_summary({"report_compiled": True, "spicci": {"total_cents": 0}})
+    assert (none["status"], none["total_cents"]) == ("none_opened", 0)
+    for cash in (None, {"report_compiled": False, "spicci": {"total_cents": 0}}):
+        assert _spicci_summary(cash)["total_cents"] is None
+
+
+def test_beverage_code_never_written_does_not_block_the_total():
+    summary = _beverage_summary(
+        [{"beverage_code": "", "sigla": "AL", "revenue_cents": 500}],
+        expected_codes={"AL", "S"},
+    )
+    assert summary["status"] == "complete"
+    assert summary["missing_codes"] == ["S"]
+    assert summary["observed_revenue_cents"] == 500
+    assert _beverage_summary([], expected_codes={"AL"})["status"] == "missing"
+    assert _beverage_summary(
+        [{"sigla": "NEW", "revenue_cents": None}],
+        expected_codes=set(),
+    )["status"] == "partial"
+
+
+def test_documents_summary_never_invents_an_invoice_amount():
+    invoice = {"fact_kind": "invoice_state", "supplier_name": "Derrate"}
+    summary = _documents_summary([
+        invoice,
+        {**invoice, "amount_cents": None},
+        {"fact_kind": "deposit_state"},
+        {"fact_kind": "closing_state", "closing_type": "Report"},
+    ])
+    assert summary["invoices"] == {
+        "count": 2,
+        "by_supplier": {"Derrate": 2},
+        "amount_recorded_count": 0,
+        "recorded_amount_cents": None,
+    }
+    assert summary["deposits"]["count"] == 1
+    assert summary["closings"]["by_type"] == {"Report": 1}
 
 
 def test_annotation_snapshot_uses_only_final_non_deleted_order_states():

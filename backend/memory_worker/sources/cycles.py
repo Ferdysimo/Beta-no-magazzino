@@ -4,6 +4,20 @@ from datetime import datetime, timedelta
 # Gli archivi crescono per sempre: dopo il primo giro completo si rileggono solo
 # gli eventi recenti. Il margine copre archiviazioni arrivate in ritardo.
 EVENT_SCAN_OVERLAP = timedelta(days=7)
+# Il primo giro parte dal momento zero, che puo essere mesi indietro. L'archivio
+# comande si legge un giorno alla volta: con un solo intervallo Mongo dovrebbe
+# riordinare tutto lo storico a ogni batch.
+HISTORY_WINDOW = timedelta(days=1)
+
+
+def first_scan_complete(watermark: dict) -> bool:
+    """Vero quando la fonte e stata letta tutta almeno una volta."""
+    if "cycle_complete" in watermark:
+        return isinstance(
+            watermark.get("last_complete_cycle_started_at"),
+            datetime,
+        )
+    return isinstance(watermark.get("last_success_at"), datetime)
 
 
 def event_scan_start(watermark: dict, activation_epoch: datetime) -> datetime:

@@ -8,10 +8,12 @@ import sys
 from .config import MemoryConfigurationError, MemorySettings
 from .collector import (
     collect_configuration_once,
+    collect_documents_once,
     collect_orders_once,
     collect_report_once,
     collect_warehouse_once,
 )
+from .history import load_history
 from .preflight import run_preflight
 from .runner import run_continuous
 from .snapshots import build_daily_snapshots
@@ -30,8 +32,10 @@ def _parser() -> argparse.ArgumentParser:
             "collect-orders-once",
             "collect-report-once",
             "collect-warehouse-once",
+            "collect-documents-once",
             "collect-configuration-once",
             "snapshot-day",
+            "load-history",
             "run",
         ),
         nargs="?",
@@ -44,7 +48,7 @@ def _parser() -> argparse.ArgumentParser:
     return parser
 
 
-async def _run_service(settings: MemorySettings) -> dict:
+async def _run_until_stopped(settings: MemorySettings, operation) -> dict:
     stop_event = asyncio.Event()
     loop = asyncio.get_running_loop()
 
@@ -61,12 +65,12 @@ async def _run_service(settings: MemorySettings) -> dict:
                     request_stop
                 ),
             )
-    return await run_continuous(settings, stop_event=stop_event)
+    return await operation(settings, stop_event=stop_event)
 
 
 def main(argv=None) -> int:
     args = _parser().parse_args(argv)
-    if args.command == "run":
+    if args.command in {"run", "load-history"}:
         logging.basicConfig(
             level=logging.INFO,
             format="%(asctime)s %(levelname)s %(name)s %(message)s",
@@ -78,8 +82,10 @@ def main(argv=None) -> int:
                 "collect-orders-once",
                 "collect-report-once",
                 "collect-warehouse-once",
+                "collect-documents-once",
                 "collect-configuration-once",
                 "snapshot-day",
+                "load-history",
                 "run",
             }
         )
@@ -90,8 +96,10 @@ def main(argv=None) -> int:
                     "orders_once",
                     "report_once",
                     "warehouse_once",
+                    "documents_once",
                     "configuration_once",
                     "daily_snapshots",
+                    "history_loader",
                     "continuous_runner",
                 ],
                 "collection_active": (
@@ -107,6 +115,8 @@ def main(argv=None) -> int:
             payload = asyncio.run(collect_report_once(settings))
         elif args.command == "collect-warehouse-once":
             payload = asyncio.run(collect_warehouse_once(settings))
+        elif args.command == "collect-documents-once":
+            payload = asyncio.run(collect_documents_once(settings))
         elif args.command == "collect-configuration-once":
             payload = asyncio.run(collect_configuration_once(settings))
         elif args.command == "snapshot-day":
@@ -114,8 +124,10 @@ def main(argv=None) -> int:
                 settings,
                 business_date=args.date,
             ))
+        elif args.command == "load-history":
+            payload = asyncio.run(_run_until_stopped(settings, load_history))
         else:
-            payload = asyncio.run(_run_service(settings))
+            payload = asyncio.run(_run_until_stopped(settings, run_continuous))
     except MemoryConfigurationError as exc:
         print(json.dumps({"ok": False, "error": str(exc)}, ensure_ascii=False))
         return 2

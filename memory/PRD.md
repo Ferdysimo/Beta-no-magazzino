@@ -783,7 +783,8 @@ Distinzioni obbligatorie:
   login, ordini, Report, magazzino o reset.
 - Le Fasi 0-6 della Memoria restano un pacchetto autonomo e disabilitato: il
   backend operativo non lo importa. I collector acquisiscono ordini, Report,
-  magazzino e configurazioni, protetti da doppio interruttore, epoch, ruoli
+  magazzino, configurazioni e i dati scritti di fatture, versamenti e chiusure
+  (mai le foto), anche dai mesi passati ancora conservati dall'app, protetti da doppio interruttore, epoch, ruoli
   Mongo read-only, lock, batch limitati, raw sanificato, watermark, versioni
   bitemporali e quarantena. Snapshot giornalieri versionati espongono
   provenienza, copertura e gap senza inventare dati mancanti. Il runner separato

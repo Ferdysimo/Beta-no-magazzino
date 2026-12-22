@@ -3,6 +3,7 @@ from datetime import datetime, timezone
 from app.services.report import (
     _compute_bev_total_eur,
     _compute_cash_sera,
+    _compute_cash_sera_full,
     _compute_paste_total_eur,
     _compute_spicci_total,
     _eval_cash_value,
@@ -224,6 +225,93 @@ def test_phase2_streams_exclude_provisional_beverage_sales():
         "archived_beverage_sales",
     }
     assert "beverage_sales" not in collections
+
+
+def _cash_fact(**fields):
+    return normalize_report_record(
+        {
+            "restaurant_id": "restaurant-1",
+            "date_rome": "2026-07-20",
+            "updated_at": "2026-07-20T14:59:00+00:00",
+            **fields,
+        },
+        _stream("cash_daily"),
+        captured_at=CAPTURED,
+    )[2]
+
+
+def test_empty_spicci_mean_none_opened_only_when_the_report_is_compiled():
+    compiled = _cash_fact(mattina="1000", pos="200", sp5="", sp1="2")
+    assert compiled["report_compiled"] is True
+    assert compiled["spicci"]["total_cents"] == 5000
+    assert compiled["spicci"]["rows"]["sp5"]["opened_decimal"] == "0"
+    assert compiled["spicci"]["rows"]["sp1"]["opened_decimal"] == "2"
+    missing = compiled["quality"]["missing_expression_fields"]
+    assert not {"sp5", "sp2", "sp1", "sp05"} & set(missing)
+    assert "vers" in missing
+
+    only_carried_over = _cash_fact(mattina="1000", mattina_auto_carry=True)
+    assert only_carried_over["report_compiled"] is False
+
+
+def test_beverage_price_is_the_one_saved_that_day():
+    def fact(**fields):
+        return normalize_report_record(
+            {
+                "restaurant_id": "restaurant-1",
+                "date_rome": "2026-10-20",
+                "sigla": "B",
+                "mattina": "10",
+                "sera": "4",
+                **fields,
+            },
+            _stream("beverage_daily"),
+            captured_at=CAPTURED,
+        )[2]
+
+    assert fact(price_snapshot=3.0)["revenue_cents"] == 1800
+    assert fact(price_snapshot=3.0)["quality"]["price_source"] == "daily_snapshot"
+    assert fact()["revenue_cents"] == 1500
+    assert fact(price_snapshot="x")["quality"]["price_source"] == "catalog"
+
+
+def test_evening_cash_matches_the_app_with_old_and_new_days():
+    beverages = [
+        {"sigla": "B", "mattina": "10", "sera": "4", "price_snapshot": 3.0},
+        {"sigla": "VR", "mattina": "6", "sera": "1", "price_snapshot": 2.5},
+        {"sigla": "AL", "mattina": "48", "sera": "0", "scarti": "1"},
+    ]
+    for cash in (
+        # Giornata vecchia: nessun listino salvato, l'app usa i prezzi standard.
+        {"mattina": "500", "pos": "120", "sp2": "1", "paste_text": "CARB\nPOM"},
+        {
+            "mattina": "500",
+            "vers": "300",
+            "paste_text": "CARB\nPOM",
+            "pasta_dict_snapshot": [
+                {"sigla": "CARB", "price": 9},
+                {"sigla": "POM", "price": 7.5},
+            ],
+        },
+    ):
+        snapshot = {
+            item["sigla"]: item["price"]
+            for item in cash.get("pasta_dict_snapshot") or []
+        }
+        expected = _compute_cash_sera_full(cash, beverages, snapshot or None)
+        observed = _cash_fact(**cash)["cash_before_beverages_cents"] + sum(
+            normalize_report_record(
+                {
+                    "restaurant_id": "restaurant-1",
+                    "date_rome": "2026-07-20",
+                    **row,
+                },
+                _stream("beverage_daily"),
+                captured_at=CAPTURED,
+            )[2]["revenue_cents"]
+            for row in beverages
+        )
+        assert observed == round(expected * 100)
 
 
 def test_memory_report_rules_match_operational_rules_on_realistic_values():

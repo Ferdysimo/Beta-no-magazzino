@@ -7,6 +7,7 @@ from zoneinfo import ZoneInfo
 
 from .collector import (
     collect_configuration_once,
+    collect_documents_once,
     collect_orders_once,
     collect_report_once,
     collect_warehouse_once,
@@ -72,9 +73,21 @@ async def check_runtime_resources(settings: MemorySettings) -> dict:
                 "Storage Memoria oltre il limite: "
                 f"{storage_mb} MB > {settings.max_memory_storage_mb} MB"
             )
+        disk_free_bytes = stats.get("disk_free_bytes")
+        disk_free_mb = (
+            round(disk_free_bytes / (1024 * 1024), 2)
+            if disk_free_bytes is not None
+            else None
+        )
+        if disk_free_mb is not None and disk_free_mb < settings.min_free_disk_mb:
+            raise MemoryResourceGuardError(
+                "Spazio libero sul disco sotto il minimo: "
+                f"{disk_free_mb} MB < {settings.min_free_disk_mb} MB"
+            )
         return {
             "source_latency_ms": source_latency_ms,
             "memory_storage_mb": storage_mb,
+            "disk_free_mb": disk_free_mb,
             "memory_database": stats,
         }
     finally:
@@ -87,6 +100,7 @@ async def collect_all_once(settings: MemorySettings) -> dict:
     orders = await collect_orders_once(settings)
     report = await collect_report_once(settings)
     warehouse = await collect_warehouse_once(settings)
+    documents = await collect_documents_once(settings)
     configuration = await collect_configuration_once(settings)
     return {
         "guard": guard,
@@ -94,6 +108,7 @@ async def collect_all_once(settings: MemorySettings) -> dict:
             "orders": orders["totals"],
             "report": report["totals"],
             "warehouse": warehouse["totals"],
+            "documents": documents["totals"],
             "configuration": configuration["totals"],
         },
     }

@@ -10,7 +10,7 @@ from annotation_semantics import (
     normalize_annotation_target,
 )
 
-from .cycles import cycle_watermark_fields, event_scan_start
+from .cycles import HISTORY_WINDOW, cycle_watermark_fields, event_scan_start
 
 ROME_TZ = ZoneInfo("Europe/Rome")
 ORDER_NORMALIZER_VERSION = 2
@@ -324,6 +324,7 @@ async def collect_order_stream(
     activation_epoch = epoch["activated_at"].astimezone(timezone.utc)
     watermark = await store.get_watermark(epoch["id"], stream.key)
 
+    history_start = None
     if stream.cyclic_scan:
         cursor_after_id = str(watermark.get("cursor_after_id") or "")
         query = {}
@@ -337,13 +338,43 @@ async def collect_order_stream(
             # Vero per ogni comanda con un locale: fa usare a Mongo l'indice
             # locale + data invece di scorrere tutto l'archivio.
             query["restaurant_id"] = {"$gt": ""}
-        documents = await source.find_batch(
-            stream.collection,
-            query,
-            {"_id": 0},
-            sort=[("id", 1)],
-            limit=batch_size,
-        )
+            if not isinstance(
+                watermark.get("last_complete_cycle_started_at"),
+                datetime,
+            ):
+                history_start = (
+                    watermark.get("history_window_start") or activation_epoch
+                )
+        documents = []
+        scan_exhausted = False
+        while not scan_exhausted and len(documents) < batch_size:
+            history_end = None
+            if history_start is not None:
+                history_end = history_start + HISTORY_WINDOW
+                query[stream.timestamp_field] = {
+                    "$gte": history_start.isoformat(),
+                }
+                if history_end <= captured:
+                    query[stream.timestamp_field]["$lt"] = history_end.isoformat()
+            remaining = batch_size - len(documents)
+            rows = await source.find_batch(
+                stream.collection,
+                dict(query),
+                {"_id": 0},
+                sort=[("id", 1)],
+                limit=remaining,
+            )
+            documents.extend(rows)
+            if len(rows) == remaining:
+                next_cursor = str(rows[-1].get("id") or "")
+                break
+            # Giornata finita: si passa alla successiva nello stesso batch.
+            next_cursor = ""
+            query.pop("id", None)
+            if history_end is not None and history_end <= captured:
+                history_start = history_end
+            else:
+                scan_exhausted = True
     else:
         last_seen_at = watermark.get("last_seen_at")
         if isinstance(last_seen_at, datetime):
@@ -408,10 +439,14 @@ async def collect_order_stream(
             )
 
     if stream.cyclic_scan:
-        cycle_complete = len(documents) < batch_size
-        next_cursor = "" if cycle_complete else str(documents[-1].get("id") or "")
+        cycle_complete = scan_exhausted
         watermark_fields = {
             "cursor_after_id": next_cursor,
+            **(
+                {"history_window_start": None if cycle_complete else history_start}
+                if stream.restaurant_time_index
+                else {}
+            ),
             **cycle_watermark_fields(
                 watermark,
                 cycle_complete=cycle_complete,

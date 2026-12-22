@@ -44,7 +44,9 @@ def test_memory_is_disabled_and_unconfigured_by_default():
     assert settings.source_mongo_url == ""
     assert settings.memory_mongo_url == ""
     assert settings.poll_seconds == 60
-    assert settings.batch_size == 50
+    assert settings.batch_size == 100
+    assert settings.max_memory_storage_mb == 10240
+    assert settings.min_free_disk_mb == 10240
 
 
 def test_source_and_memory_database_must_be_different():
@@ -118,6 +120,7 @@ def test_sanitizer_removes_secrets_images_and_binary_without_mutating_source():
         "nested": {
             "access_token": "never-copy",
             "photo_file": "ddt.jpg",
+            "piatti_file": "piatti.jpg",
             "created_at": datetime(2026, 7, 20, tzinfo=timezone.utc),
             "binary": b"image",
         },
@@ -130,6 +133,7 @@ def test_sanitizer_removes_secrets_images_and_binary_without_mutating_source():
     assert "password" not in result.document
     assert "access_token" not in result.document["nested"]
     assert "photo_file" not in result.document["nested"]
+    assert "piatti_file" not in result.document["nested"]
     assert result.document["nested"]["binary"] is None
     assert result.document["token_version"] == 3
     assert result.document["nested"]["created_at"] == "2026-07-20T00:00:00+00:00"
@@ -137,6 +141,7 @@ def test_sanitizer_removes_secrets_images_and_binary_without_mutating_source():
         "password",
         "nested.access_token",
         "nested.photo_file",
+        "nested.piatti_file",
         "nested.binary",
     }
 
@@ -221,7 +226,10 @@ def test_memory_contract_starts_versioned_with_expected_domains():
     assert "memory_collector_leases" in MEMORY_DATABASE_COLLECTIONS
     assert "memory_quarantine" in MEMORY_DATABASE_COLLECTIONS
     assert "memory_warehouse_facts" in MEMORY_DATABASE_COLLECTIONS
+    assert "memory_document_facts" in MEMORY_DATABASE_COLLECTIONS
     assert "memory_configuration_versions" in MEMORY_DATABASE_COLLECTIONS
+    for name in ("invoices", "versamenti", "chiusure", "carichi_magazzino"):
+        assert {name, f"archived_{name}"} <= set(SOURCE_COLLECTIONS)
     assert "memory_context_daily" in MEMORY_DATABASE_COLLECTIONS
     assert "memory_daily_snapshots" in MEMORY_DATABASE_COLLECTIONS
     assert "memory_gaps" in MEMORY_DATABASE_COLLECTIONS

@@ -4,7 +4,7 @@ from datetime import date, datetime
 from typing import Any
 
 
-SANITIZER_VERSION = 1
+SANITIZER_VERSION = 2
 MAX_STRING_LENGTH = 20000
 MAX_DEPTH = 12
 EXCLUDED_EXACT_KEYS = {
@@ -30,6 +30,7 @@ EXCLUDED_EXACT_KEYS = {
     "token",
 }
 EXCLUDED_KEY_SUFFIXES = (
+    "_file",
     "_password",
     "_secret",
     "_token",
