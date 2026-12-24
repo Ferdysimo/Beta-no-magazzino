@@ -28,6 +28,10 @@ Il comando offline di cambio password:
 Impostando la stessa versione in `ADMIN_MIN_TOKEN_VERSION`, tutti i JWT Admin
 precedenti vengono rifiutati con `401`; gli altri account non vengono toccati.
 
+Dal 24 dicembre 2026 il codice confronta anche la versione salvata nell'account,
+per tutti gli account. Quando la VPS avra questa versione basteranno i passi 2, 3 e
+7: niente modifica del `.env` e niente riavvio.
+
 ## Procedura VPS riutilizzabile
 
 Eseguire soltanto durante una finestra autorizzata e dalla directory
@@ -67,5 +71,5 @@ Eseguire soltanto durante una finestra autorizzata e dalla directory
   ottenere nuovi ticket WebSocket.
 - Non abbassare `ADMIN_MIN_TOKEN_VERSION` dopo la rotazione: renderebbe di
   nuovo accettabili vecchi token non ancora scaduti.
-- La futura revoca generale P1 basata sulla versione salvata in Mongo potra
-  sostituire questa soglia dedicata senza cambiare il formato dei token.
+- La revoca generale basata sulla versione salvata in Mongo rende questa soglia
+  un controllo in piu, senza cambiare il formato dei token.

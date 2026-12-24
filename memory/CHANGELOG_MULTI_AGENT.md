@@ -178,6 +178,17 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 ## 📋 LOG MODIFICHE / CHANGE LOG
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
+### [2026-12-24 13:03 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
+**Tipo**: sicurezza | sessioni | test | script VPS | documentazione
+**File toccati**:
+- `backend/app/core/security.py`, `backend/app/routers/websocket.py`, `backend/scripts/manage_account.py`
+- `backend/tests/live_guard.py`, `backend/tests/test_live_guard.py` (nuovi), `backend/tests/conftest.py`, `backend/scripts/seed_test_environment.py`, `backend/tests/test_multi_tenancy.py`, `backend/tests/test_phase1_foundations_contract.py`
+- `scripts/memory_activation.py`, `backend/tests/test_memory_activation_script.py`
+- `memory/{PRD,INDEX}.md`, `memory/security/{P1_SECURITY_RUNBOOK,ADMIN_PASSWORD_ROTATION_RUNBOOK,test_credentials}.md`, `memory/operational-memory/MEMORY_VPS_ROLLOUT_RUNBOOK.md`, `memory/CHANGELOG_MULTI_AGENT.md`
+**Descrizione**: Tre correzioni scelte dal titolare dopo una revisione di sicurezza. 1) Cambiare la password di un account scollega tutti i suoi dispositivi: `verify_token` ora e asincrona e confronta a ogni richiesta la versione del token con quella dell'account; lo stesso controllo vale al consumo del biglietto WebSocket. Versione assente = `1`. Se MongoDB non risponde l'errore prosegue e non diventa `401`, altrimenti scollegherebbe tutte le casse. 2) I test che scrivono si fermano prima di qualunque scrittura se server e database non sono locali, usa e getta e collegati tra loro; i test normali ignorano `backend/.env` e non raggiungono alcun database. Tolta da `test_multi_tenancy.py` la lettura dell'indirizzo da `/app/frontend/.env`. 3) `annulla` della Memoria toglie solo la password e il relativo collegamento, conservando le impostazioni cambiate dopo; si ferma senza toccare nulla se la sezione `security` e stata modificata a mano. Il ritorno automatico del passo `password` resta com'era.
+**Testato**: suite backend 516 superati e 38 saltati. Su MongoDB locale usa e getta: 108 test live superati e 1 fallito (`test_critical_features.py::TestBollitoreFilters::test_trailing_dash_filter`, fallisce uguale sul codice pubblicato `0928e19`), 3 integrazioni isolate superate, 77 test della Memoria superati. Blocco provato con cinque lanci sbagliati: nessun documento cambiato. Browser con cinque sessioni e dati inventati: cambiata la password di un locale, i suoi due dispositivi sono tornati al login e gli altri tre account hanno continuato; rientro riuscito con la nuova password. Tempo di `GET /api/orders` in locale da 3,2 a 3,5 ms. Script della Memoria riprovato per intero su Ubuntu 22.04 locale con MongoDB vero, dati finti, systemd e app sostituiti. Frontend non modificato, test e build non rilanciati.
+**Note per il prossimo agente**: una pagina che non fa richieste periodiche torna al login solo alla prima azione. Un WebSocket gia aperto resta aperto finche non cade. Restano aperti `logout-all`, cambio ruolo e disattivazione (Fase 4 P1). Il titolare ha scelto di non intervenire ora sull'evasione delle bolle di magazzino. **Deploy**: `git pull` e riavvio del backend; nessuna build frontend, `pip install`, migrazione o variabile nuova. Nessun account viene scollegato dall'aggiornamento, salvo sessioni nate prima dell'ultimo cambio password.
+
 ### [2026-12-24 12:14 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
 **Tipo**: feature | notifiche | controlli
 **File toccati**:

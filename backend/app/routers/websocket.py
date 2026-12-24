@@ -8,7 +8,7 @@ from fastapi import APIRouter, Depends, HTTPException, WebSocket, WebSocketDisco
 
 from app.core.config import WS_TICKET_TTL_SECONDS, origin_is_allowed
 from app.core.database import db
-from app.core.security import verify_token
+from app.core.security import session_is_current, verify_token
 from app.core.ws_manager import manager
 
 
@@ -18,7 +18,7 @@ _ticket_lock = asyncio.Lock()
 _tickets: dict[str, dict] = {}
 
 
-async def _issue_ticket(restaurant_id: str) -> str:
+async def _issue_ticket(restaurant_id: str, token_data: dict) -> str:
     now = time.time()
     async with _ticket_lock:
         expired = [key for key, value in _tickets.items() if value["expires_at"] <= now]
@@ -27,6 +27,8 @@ async def _issue_ticket(restaurant_id: str) -> str:
         ticket = secrets.token_urlsafe(32)
         _tickets[ticket] = {
             "restaurant_id": restaurant_id,
+            "account_id": token_data.get("authenticated_restaurant_id", ""),
+            "token_version": token_data.get("token_version"),
             "expires_at": now + WS_TICKET_TTL_SECONDS,
         }
     return ticket
@@ -36,6 +38,9 @@ async def _consume_ticket(ticket: str) -> str | None:
     async with _ticket_lock:
         payload = _tickets.pop(ticket, None)
     if not payload or payload["expires_at"] <= time.time():
+        return None
+    # La password puo essere cambiata dopo il rilascio del biglietto.
+    if not await session_is_current(payload["account_id"], payload["token_version"]):
         return None
     return payload["restaurant_id"]
 
@@ -49,7 +54,7 @@ async def create_websocket_ticket(token_data: dict = Depends(verify_token)):
     if not restaurant:
         raise HTTPException(status_code=404, detail="Restaurant not found")
     return {
-        "ticket": await _issue_ticket(restaurant_id),
+        "ticket": await _issue_ticket(restaurant_id, token_data),
         "expires_in": WS_TICKET_TTL_SECONDS,
     }
 

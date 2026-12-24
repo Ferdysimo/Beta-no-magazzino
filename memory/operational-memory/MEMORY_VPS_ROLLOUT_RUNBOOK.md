@@ -45,8 +45,10 @@ sudo backend/venv/bin/python scripts/memory_activation.py avvia
 ```
 
 Un comando alla volta, leggendo l'esito. `password` torna da solo alla
-configurazione precedente se l'app o MongoDB non ripartono; `annulla` fa la stessa
-cosa a mano. `storico` lavora in sottofondo e continua anche se cade la connessione.
+configurazione precedente se l'app o MongoDB non ripartono. `annulla` e solo per le
+emergenze: toglie la password anche giorni dopo, senza toccare le altre impostazioni, e
+si ferma se la sezione `security` di `mongod.conf` e stata cambiata a mano. Se il
+problema e soltanto la Memoria si segue la sezione 15. `storico` lavora in sottofondo e continua anche se cade la connessione.
 Le password sono casuali e stanno soltanto in `/root/pastasciutta-mongo.json`,
 leggibile da root: non copiarle in chat, nella repository o nei log.
 

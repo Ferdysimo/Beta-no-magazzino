@@ -9,18 +9,17 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+BACKEND_DIR = Path(__file__).resolve().parents[1]
+sys.path[:0] = [str(BACKEND_DIR), str(BACKEND_DIR / "tests")]
 
 from app.core.database import client, db  # noqa: E402
 from app.core.security import pwd_context  # noqa: E402
-
-
-ALLOWED_DB_PREFIXES = ("pastasciutta_p0_live_test_", "pastasciutta_refactor_test_")
+from live_guard import MARKER_COLLECTION, MARKER_ID, TEST_DB_PREFIXES  # noqa: E402
 
 
 async def main(drop_only: bool = False) -> None:
     db_name = os.environ.get("DB_NAME", "")
-    if not db_name.startswith(ALLOWED_DB_PREFIXES):
+    if not db_name.startswith(TEST_DB_PREFIXES):
         raise SystemExit("Refusing to seed a database without an isolated test prefix")
 
     if drop_only:
@@ -59,6 +58,8 @@ async def main(drop_only: bool = False) -> None:
         }
         for username, name, location, role, boiler_count in accounts
     ])
+    # Senza questa etichetta i test che scrivono non partono (tests/live_guard.py).
+    await db[MARKER_COLLECTION].insert_one({"_id": MARKER_ID, "created_at": now})
     client.close()
     print(f"Seeded isolated database: {db_name}")
 

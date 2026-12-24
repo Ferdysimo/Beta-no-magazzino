@@ -42,6 +42,87 @@ def test_mongod_conf_gets_the_password_once():
         activation.conf_with_auth(changed)
 
 
+def test_mongod_conf_loses_only_the_lines_added_for_the_password():
+    conf = "net:\n  bindIp: 127.0.0.1\n"
+    later = activation.conf_with_auth(conf) + "\noperationProfiling:\n  mode: off\n"
+
+    assert activation.conf_without_auth(activation.conf_with_auth(conf)) == conf
+    assert activation.conf_without_auth(later) == conf + "\noperationProfiling:\n  mode: off\n"
+    assert activation.conf_without_auth(conf) == conf
+
+
+@pytest.mark.parametrize(
+    "security",
+    [
+        "\nsecurity:\n  authorization: enabled\n  keyFile: /etc/chiave\n",
+        "\nsecurity:\n  keyFile: /etc/chiave\n  authorization: enabled\n",
+    ],
+)
+def test_mongod_conf_changed_by_hand_is_not_guessed(security):
+    with pytest.raises(activation.Stop):
+        activation.conf_without_auth("net:\n  port: 27017\n" + security)
+
+
+@pytest.fixture
+def server_files(tmp_path, monkeypatch):
+    """Server finto dopo 'password', con impostazioni cambiate nei giorni dopo."""
+    backup = tmp_path / "backup"
+    backup.mkdir()
+    old_env = 'JWT_SECRET=a\nMONGO_URL="mongodb://localhost:27017"\nSMTP_HOST=\n'
+    old_conf = "net:\n  bindIp: 127.0.0.1\n"
+    (backup / "backend.env").write_text(old_env, newline="")
+    (backup / "mongod.conf").write_text(old_conf, newline="")
+    env, conf = tmp_path / ".env", tmp_path / "mongod.conf"
+    with_password = activation.replace_env_value(old_env, "MONGO_URL", "mongodb://u:p@x")
+    env.write_text(
+        with_password.replace("SMTP_HOST=", "SMTP_HOST=posta.example.com") + "NUOVA=1\n",
+        newline="",
+    )
+    conf.write_text(activation.conf_with_auth(old_conf), newline="")
+    commands = []
+    monkeypatch.setattr(activation, "BACKEND_ENV", env)
+    monkeypatch.setattr(activation, "MONGOD_CONF", conf)
+    monkeypatch.setattr(activation, "SYSTEMD_DIR", tmp_path)
+    monkeypatch.setattr(activation, "load_credentials", lambda: {"backup": str(backup)})
+    monkeypatch.setattr(activation, "run", lambda *args, **_: commands.append(args) or "")
+    monkeypatch.setattr(activation, "wait_mongo", lambda: None)
+    monkeypatch.setattr(activation, "restart_backend_and_check", lambda: None)
+    monkeypatch.setattr(
+        activation, "write_private",
+        lambda path, text, **_: path.write_text(text, newline=""),
+    )
+    (tmp_path / activation.MEMORY_SERVICE).write_text("")
+    return env, conf, commands
+
+
+def test_undo_keeps_settings_changed_after_the_password(server_files):
+    env, conf, commands = server_files
+
+    activation.step_undo(confirm=lambda _: "SI")
+
+    assert env.read_text() == (
+        'JWT_SECRET=a\nMONGO_URL="mongodb://localhost:27017"\n'
+        "SMTP_HOST=posta.example.com\nNUOVA=1\n"
+    )
+    assert conf.read_text() == "net:\n  bindIp: 127.0.0.1\n"
+    assert commands == [
+        ("systemctl", "disable", "--now", activation.MEMORY_SERVICE),
+        ("systemctl", "restart", activation.MONGO_SERVICE),
+    ]
+
+
+def test_undo_stops_before_touching_anything_it_does_not_recognise(server_files):
+    env, conf, commands = server_files
+    conf.write_text(conf.read_text() + "  keyFile: /etc/chiave\n", newline="")
+    before = env.read_text(), conf.read_text()
+
+    with pytest.raises(activation.Stop):
+        activation.step_undo(confirm=lambda _: "SI")
+
+    assert (env.read_text(), conf.read_text()) == before
+    assert commands == []
+
+
 @pytest.mark.parametrize(
     ("hour", "minute", "allowed"),
     [

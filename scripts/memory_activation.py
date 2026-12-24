@@ -9,7 +9,7 @@ Da lanciare sulla VPS come root, nell'ordine:
   storico    accende la raccolta e carica i mesi passati, in sottofondo
   avvia      avvia la Memoria, solo se lo storico e entrato tutto
   stato      dice a che punto siamo, senza cambiare niente
-  annulla    toglie la password e rimette la configurazione di prima
+  annulla    emergenza: toglie la password, senza toccare le altre impostazioni
 
 Le password non passano mai dallo schermo: stanno in un file leggibile solo da root.
 """
@@ -94,12 +94,20 @@ def run(*command: str, check: bool = True, timeout: int = 120) -> str:
 # --- funzioni pure, coperte dai test -------------------------------------
 
 
+def env_line(text: str, name: str) -> re.Match:
+    """La riga di una variabile: nome fino a '=' e valore com'e scritto."""
+    found = list(re.finditer(
+        rf"^([ \t]*(?:export[ \t]+)?{re.escape(name)}[ \t]*=)(.*)$", text, re.M
+    ))
+    if len(found) != 1:
+        raise Stop(f"{name} deve comparire una volta sola nel file")
+    return found[0]
+
+
 def replace_env_value(text: str, name: str, value: str) -> str:
     """Cambia una sola variabile del file .env e lascia intatto il resto."""
-    pattern = re.compile(rf"^([ \t]*(?:export[ \t]+)?{re.escape(name)}[ \t]*=).*$", re.M)
-    if len(pattern.findall(text)) != 1:
-        raise Stop(f"{name} deve comparire una volta sola nel file")
-    return pattern.sub(lambda match: f"{match.group(1)}{value}", text)
+    line = env_line(text, name)
+    return f"{text[:line.start(2)]}{value}{text[line.end(2):]}"
 
 
 def conf_has_security(text: str) -> bool:
@@ -110,6 +118,17 @@ def conf_with_auth(text: str) -> str:
     if conf_has_security(text):
         raise Stop("mongod.conf contiene gia una sezione security")
     return text.rstrip("\n") + "\n" + AUTH_BLOCK
+
+
+def conf_without_auth(text: str) -> str:
+    """Toglie solo le righe aggiunte da conf_with_auth."""
+    if not conf_has_security(text):
+        return text
+    # Una riga rientrata subito dopo vuol dire che la sezione e stata ampliata.
+    changed, count = re.subn(re.escape(AUTH_BLOCK) + r"(?![ \t]+\S)", "", text)
+    if count != 1 or conf_has_security(changed):
+        raise Stop("La sezione security di mongod.conf e cambiata: va tolta a mano")
+    return changed
 
 
 def restart_allowed(now: datetime) -> bool:
@@ -367,6 +386,7 @@ def step_password(*, now: datetime = None, confirm=input) -> None:
 
 
 def restore_previous(credentials: dict) -> None:
+    """Dopo un'attivazione fallita: le copie sono di pochi secondi prima."""
     backup = Path(credentials["backup"])
     write_private(MONGOD_CONF, read_text(backup / "mongod.conf"), like=MONGOD_CONF)
     write_private(BACKEND_ENV, read_text(backup / "backend.env"), like=BACKEND_ENV)
@@ -377,13 +397,27 @@ def restore_previous(credentials: dict) -> None:
 
 def step_undo(*, confirm=input) -> None:
     credentials = load_credentials()
-    answer = confirm("Tolgo la password al database. Scrivi SI per andare: ")
+    answer = confirm(
+        "Il database resta senza password. Se il problema e solo la Memoria basta "
+        "fermare la Memoria. Scrivi SI per andare: "
+    )
     if answer.strip().upper() != "SI":
         raise Stop("Annullato, nessuna modifica")
+    # Possono essere passati giorni: si toccano solo le righe cambiate da
+    # 'password', e i testi si preparano prima di fermare qualcosa.
+    old_env = read_text(Path(credentials["backup"]) / "backend.env")
+    new_env = replace_env_value(
+        read_text(BACKEND_ENV), "MONGO_URL", env_line(old_env, "MONGO_URL").group(2)
+    )
+    new_conf = conf_without_auth(read_text(MONGOD_CONF))
     if (SYSTEMD_DIR / MEMORY_SERVICE).exists():
         run("systemctl", "disable", "--now", MEMORY_SERVICE)
-    restore_previous(credentials)
-    say("Tornati alla configurazione di prima. I dati non sono stati toccati.")
+    write_private(MONGOD_CONF, new_conf, like=MONGOD_CONF)
+    write_private(BACKEND_ENV, new_env, like=BACKEND_ENV)
+    run("systemctl", "restart", MONGO_SERVICE)
+    wait_mongo()
+    restart_backend_and_check()
+    say("Password tolta. Le altre impostazioni e i dati non sono stati toccati.")
 
 
 def memory_env_text(credentials: dict, *, active: bool) -> str:

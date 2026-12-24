@@ -158,11 +158,15 @@ anonimo, locale, magazzino, Federico, Admin e Simone.
   live non viene mostrata nell'account Federico.
 - La revoca mirata dell'account `Admin` e attiva in produzione dal 6 agosto
   2026: account e `ADMIN_MIN_TOKEN_VERSION` sono alla versione `6`. La soglia
-  non deve essere abbassata; una futura rotazione deve incrementare nuovamente
-  il `token_version` e aggiornare la variabile allo stesso valore.
-- Il logout generale e la revoca server-side completa delle sessioni restano
-  un debito di sicurezza: oggi il logout ordinario rimuove soprattutto lo stato
-  client e il JWT resta valido fino a scadenza, salvo revoche specifiche.
+  non deve essere abbassata.
+- Cambiare la password di un account scollega tutti i suoi dispositivi: a ogni
+  richiesta il backend confronta la versione della sessione con quella salvata
+  nell'account. Gli altri account continuano a lavorare. Se il database non
+  risponde la richiesta fallisce, ma nessuno viene scollegato.
+- Una pagina gia aperta puo ricevere gli aggiornamenti in tempo reale finche la
+  connessione non cade; nuove connessioni e nuove richieste sono rifiutate.
+- Il logout ordinario resta limitato alla scheda e non revoca il JWT. Non esiste
+  ancora un comando per scollegare un account senza cambiarne la password.
 
 ## 6. Flussi funzionali
 
@@ -892,7 +896,7 @@ Baseline automatica:
 
 - controllo igiene repository e segreti ad alta confidenza;
 - compilazione backend e controllo errori Python evidenti;
-- suite backend isolata;
+- suite backend isolata, che non puo raggiungere alcun database;
 - test frontend;
 - build frontend di produzione.
 
@@ -905,6 +909,11 @@ Per aree sensibili servono inoltre test mirati:
 - magazzino: delta stock, retry, modifica/cancellazione e ledger;
 - upload: tipo, dimensione, firma, scadenza e path traversal;
 - deploy: backup, smoke test multi-ruolo e rollback.
+
+I test che scrivono partono solo contro un server e un database usa e getta su
+questo computer. `backend/tests/live_guard.py` controlla indirizzi, nome del
+database, etichetta creata dal seed e collegamento tra i due, e ferma tutto prima
+della prima scrittura. Istruzioni in `security/test_credentials.md`.
 
 I dettagli dell'ultima esecuzione dei test appartengono al changelog, non a
 questo PRD.
@@ -934,8 +943,8 @@ interruzione.
 
 ## 11. Limiti e debiti noti
 
-- Il logout JWT non offre ancora una revoca server-side generale per ogni
-  account; Admin dispone della soglia mirata attiva dal 6 agosto 2026.
+- La revoca delle sessioni passa solo dal cambio password: mancano il logout
+  globale dedicato e la disattivazione di un account.
 - Il `PasswordGate` frontend non e un controllo di sicurezza reale.
 - Diagnostica e heartbeat non sono log persistenti.
 - Giorni storici senza snapshot del dizionario possono usare il listino corrente

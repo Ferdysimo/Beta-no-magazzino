@@ -21,7 +21,9 @@ aperti. Non contiene credenziali o istruzioni segrete.
   2026.
 - Il piano P1 e approvato, ma il rollout ordinato delle sue fasi non e ancora
   iniziato. La revoca mirata dell'account Admin applicata il 6 agosto 2026 e
-  una misura isolata e non rende completa la Fase 4.
+  una misura isolata e non rende completa la Fase 4. Dal 24 dicembre 2026 il
+  codice scollega ogni account al cambio password; in produzione vale solo dopo
+  l'aggiornamento della VPS.
 - Le Fasi 0-6 della Memoria operativa sono implementate e testate localmente,
   ma sulla VPS il servizio non e installato e la raccolta non e attiva. Dal 22
   dicembre 2026 il codice sa caricare anche i mesi passati (`load-history`):

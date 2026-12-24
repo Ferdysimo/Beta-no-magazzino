@@ -119,8 +119,20 @@ reintrodurre copie di segreti dentro le release.
 - Solo dopo abilitare l'autorizzazione MongoDB e riavviare `mongod`.
 - Verificare che le connessioni anonime siano rifiutate.
 - Il rollback ordinario non deve disabilitare MongoDB auth.
+- Unica eccezione automatica: se il passo `password` di
+  `scripts/memory_activation.py` fallisce, torna subito alla situazione di partenza
+  per non lasciare i locali senza app. Ad attivazione riuscita, tornare a una
+  versione precedente dell'app non richiede di togliere la password.
+- `annulla` e una misura di emergenza con conferma esplicita: toglie la password e
+  il relativo collegamento, conservando le impostazioni cambiate nel frattempo. Se
+  fallisce solo la Memoria si ferma solo la Memoria.
 
 ## Fase 4 - Revoca account e WebSocket
+
+Stato al 24 dicembre 2026: nel codice, non ancora in produzione, il controllo
+della versione a ogni richiesta e al consumo del ticket WS. Una versione assente
+vale `1`, quindi il backfill non e un prerequisito. Restano da fare cambio ruolo,
+disattivazione e `logout-all`.
 
 - Eseguire un backfill idempotente di `token_version`.
 - Usare versione `1` se assente, preservando Simone almeno alla versione `2`.

@@ -21,17 +21,6 @@ MONGO_URL = os.environ.get("MONGO_URL", "mongodb://localhost:27017")
 DB_NAME = os.environ.get("DB_NAME", "test_database")
 
 if not BASE_URL:
-    # Read frontend .env directly as fallback
-    try:
-        with open("/app/frontend/.env") as f:
-            for line in f:
-                if line.startswith("REACT_APP_BACKEND_URL="):
-                    BASE_URL = line.split("=", 1)[1].strip().strip('"').rstrip("/")
-                    break
-    except Exception:
-        pass
-
-if not BASE_URL:
     pytest.skip("live backend not configured", allow_module_level=True)
 
 ROME_TZ = ZoneInfo("Europe/Rome")

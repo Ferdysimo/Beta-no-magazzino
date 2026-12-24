@@ -51,7 +51,7 @@ async def _set_password(username: str) -> None:
     )
     print(
         f"Password aggiornata per {username}; token_version={next_version}. "
-        "Per la revoca mirata, il backend deve rifiutare le versioni precedenti."
+        "I dispositivi gia collegati con questo account dovranno rifare il login."
     )
 
 

@@ -5,6 +5,7 @@ import sys
 from urllib.parse import parse_qs, urlparse
 from datetime import datetime, timezone
 from pathlib import Path
+from types import SimpleNamespace
 
 import jwt
 import pytest
@@ -22,7 +23,7 @@ from app.core import files as files_module
 from app.core import security as security_module
 from app.core.config import ALGORITHM, SECRET_KEY
 from app.core.database import db
-from app.core.security import can_impersonate, create_token, require_admin, verify_token
+from app.core.security import can_impersonate, create_token, require_admin
 from app.core.time import _rome_date_bounds_utc
 from app.schemas import OrderCreate
 from app.routers import websocket as websocket_router
@@ -56,6 +57,32 @@ def _raw_token(**overrides) -> str:
     return jwt.encode(payload, SECRET_KEY, algorithm=ALGORITHM)
 
 
+def verify_token(credentials, request) -> dict:
+    return asyncio.run(security_module.verify_token(credentials, request))
+
+
+class _Accounts:
+    """Versioni salvate negli account; senza indicazioni valgono 1."""
+
+    def __init__(self):
+        self.versions = {}
+        self.missing = set()
+
+    async def find_one(self, query, _projection=None):
+        account_id = query["id"]
+        if account_id in self.missing:
+            return None
+        version = self.versions.get(account_id)
+        return {} if version is None else {"token_version": version}
+
+
+@pytest.fixture(autouse=True)
+def accounts(monkeypatch):
+    fake = _Accounts()
+    monkeypatch.setattr(security_module, "db", SimpleNamespace(restaurants=fake))
+    return fake
+
+
 def test_openapi_contract_is_unchanged():
     spec = server.app.openapi()
     encoded = json.dumps(
@@ -72,7 +99,7 @@ def test_openapi_contract_is_unchanged():
 
 def test_server_keeps_legacy_reexports_and_one_canonical_order_schema():
     assert server.db is db
-    assert server.verify_token is verify_token
+    assert server.verify_token is security_module.verify_token
     assert server.OrderCreate is OrderCreate
     assert set(OrderCreate.model_fields) == {"description", "order_number"}
     assert OrderCreate(description="CARB").order_number is None
@@ -142,7 +169,7 @@ def test_old_simone_token_is_rejected():
     assert exc_info.value.detail == "Token revoked"
 
 
-def test_admin_minimum_version_revokes_only_old_admin_tokens(monkeypatch):
+def test_admin_minimum_version_revokes_only_old_admin_tokens(monkeypatch, accounts):
     monkeypatch.setattr(security_module, "ADMIN_MIN_TOKEN_VERSION", 0)
     legacy_admin = verify_token(
         _credentials(_raw_token(role="admin", username="Admin", token_version=None)),
@@ -161,8 +188,11 @@ def test_admin_minimum_version_revokes_only_old_admin_tokens(monkeypatch):
     assert exc_info.value.status_code == 401
     assert exc_info.value.detail == "Token revoked"
 
+    accounts.versions["admin-1"] = 3
     current_admin = verify_token(
-        _credentials(_raw_token(role="admin", username="Admin", token_version=3)),
+        _credentials(_raw_token(
+            restaurant_id="admin-1", role="admin", username="Admin", token_version=3,
+        )),
         _request(),
     )
     restaurant = verify_token(
@@ -171,6 +201,54 @@ def test_admin_minimum_version_revokes_only_old_admin_tokens(monkeypatch):
     )
     assert current_admin["username"] == "Admin"
     assert restaurant["username"] == "Flaminio"
+
+
+def test_password_change_disconnects_only_that_account(accounts):
+    accounts.versions["restaurant-1"] = 4
+    flaminio = _credentials(_raw_token(token_version=4))
+    grazie = _credentials(_raw_token(restaurant_id="restaurant-2", username="Grazie"))
+    assert verify_token(flaminio, _request())["restaurant_id"] == "restaurant-1"
+
+    accounts.versions["restaurant-1"] = 5
+
+    with pytest.raises(HTTPException) as exc_info:
+        verify_token(flaminio, _request())
+    assert exc_info.value.status_code == 401
+    assert verify_token(grazie, _request())["restaurant_id"] == "restaurant-2"
+    assert verify_token(
+        _credentials(_raw_token(token_version=5)), _request()
+    )["username"] == "Flaminio"
+
+
+def test_deleted_account_is_disconnected(accounts):
+    accounts.missing.add("restaurant-1")
+
+    with pytest.raises(HTTPException) as exc_info:
+        verify_token(_credentials(_raw_token()), _request())
+    assert exc_info.value.status_code == 401
+
+
+def test_impersonation_checks_the_account_that_logged_in(accounts):
+    accounts.versions.update({"admin-1": 6, "restaurant-2": 9})
+
+    payload = verify_token(
+        _credentials(_raw_token(
+            restaurant_id="admin-1", role="admin", username="Admin", token_version=6,
+        )),
+        _request({"X-Admin-Restaurant-Id": "restaurant-2"}),
+    )
+
+    assert payload["restaurant_id"] == "restaurant-2"
+
+
+def test_database_failure_does_not_disconnect_the_tills(accounts, monkeypatch):
+    async def unavailable(*_args):
+        raise ConnectionError("database fermo")
+
+    monkeypatch.setattr(accounts, "find_one", unavailable)
+
+    with pytest.raises(ConnectionError):
+        verify_token(_credentials(_raw_token()), _request())
 
 
 def test_rome_day_bounds_keep_dst_semantics():
@@ -222,9 +300,22 @@ def test_removed_public_and_mock_routes_are_not_registered():
 
 
 def test_websocket_ticket_is_short_lived_and_single_use():
+    session = {"authenticated_restaurant_id": "restaurant-1", "token_version": 1}
+
     async def scenario():
-        ticket = await websocket_router._issue_ticket("restaurant-1")
+        ticket = await websocket_router._issue_ticket("restaurant-1", session)
         assert await websocket_router._consume_ticket(ticket) == "restaurant-1"
+        assert await websocket_router._consume_ticket(ticket) is None
+
+    asyncio.run(scenario())
+
+
+def test_websocket_ticket_expires_with_the_password(accounts):
+    session = {"authenticated_restaurant_id": "admin-1", "token_version": 1}
+
+    async def scenario():
+        ticket = await websocket_router._issue_ticket("restaurant-2", session)
+        accounts.versions["admin-1"] = 2
         assert await websocket_router._consume_ticket(ticket) is None
 
     asyncio.run(scenario())
