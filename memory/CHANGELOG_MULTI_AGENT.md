@@ -178,6 +178,16 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 ## 📋 LOG MODIFICHE / CHANGE LOG
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
+### [2026-12-24 10:05 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
+**Tipo**: ui | login
+**File toccati**:
+- `frontend/src/pages/LoginPage.js`, `frontend/src/pages/LoginPage.test.js` (nuovo), `frontend/src/{App,index}.css`
+- `frontend/src/assets/login/{logo,pasta-sx,pasta-dx}.svg` (nuovi)
+- `design_guidelines.json`, `memory/CHANGELOG_MULTI_AGENT.md`
+**Descrizione**: Nuova grafica del login scelta dal titolare: fondo crema, logo, disegni di pasta ai lati, pulsante giallo. Su telefono la pasta resta negli angoli e sfuma prima dei contenuti; su schermi larghi c'e una striscia per lato, che esce dal bordo se manca spazio. Logo e disegni sono SVG del progetto: la foto esterna di Unsplash non serve piu. Funzionamento invariato: stessa chiamata di accesso, stessi messaggi, stesso occhio, versione in fondo. I campi hanno ora `name`, `id` e `autocomplete` (`username`, `current-password`), cosi i gestori li riconoscono con certezza, e una password salvata non colora piu i campi. Revisione sicurezza: nessuna modifica a backend, sessione, ruoli o dati salvati nel browser.
+**Testato**: 4 test nuovi superati; suite frontend 121 superati e 2 falliti, gli stessi di `MediaLocaliPage.test.js` gia noti in locale (`2.986` contro `2986`). Build di produzione riuscita. Prova nel browser con un server finto locale: password sbagliata, attesa, accesso con pulsante e con Invio, occhio; aspetto controllato a 320x568, 360x640, 375x812, 390x844, 812x375, 768x1024, 1366x650 e 1448x1086. Non provato con password salvate reali ne su iPhone/Safari.
+**Note per il prossimo agente**: il primo `@import` dei caratteri in `index.css` (Barlow Condensed e DM Sans) e scritto male da marzo 2026 e Google risponde 400: in tutta l'app si vedono i caratteri di riserva. Non corretto perche cambierebbe l'aspetto di ogni pagina; Montserrat del login ha un `@import` separato per questo. Deploy: `git pull` e `npm run build`; nessun riavvio backend, pip install, migrazione o variabile.
+
 ### [2026-12-22 13:25 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
 **Tipo**: sicurezza | memoria operativa | script VPS | documentazione
 **File toccati**:

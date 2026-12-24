@@ -44,3 +44,78 @@
 .order-row-white {
   background-color: #FFFFFF;
 }
+
+/* Login */
+.login-page {
+  min-height: 100vh;
+  min-height: 100dvh;
+  background-color: #FFFCF3;
+  font-family: 'Montserrat', 'DM Sans', sans-serif;
+}
+
+/* Telefono: la pasta resta negli angoli e sfuma prima dei contenuti, che
+   occupano circa 245px sopra e sotto il centro. */
+.login-pasta {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-repeat: no-repeat;
+  background-image:
+    url('./assets/login/pasta-sx.svg'), url('./assets/login/pasta-dx.svg'),
+    url('./assets/login/pasta-sx.svg'), url('./assets/login/pasta-dx.svg');
+  background-position: left top, right top, left bottom, right bottom;
+  background-size: 110px auto;
+  -webkit-mask-image: linear-gradient(to bottom, #000 calc(50% - 300px), transparent calc(50% - 245px), transparent calc(50% + 245px), #000 calc(50% + 300px));
+  mask-image: linear-gradient(to bottom, #000 calc(50% - 300px), transparent calc(50% - 245px), transparent calc(50% + 245px), #000 calc(50% + 300px));
+}
+
+/* Schermi larghi: una striscia per lato, che esce dal bordo se manca spazio.
+   23vh e' la larghezza di una striscia alta quanto lo schermo. */
+@media (min-width: 768px) {
+  .login-pasta {
+    background-image: url('./assets/login/pasta-sx.svg'), url('./assets/login/pasta-dx.svg');
+    background-position:
+      left min(0px, calc(50vw - 240px - 23vh)) top,
+      right min(0px, calc(50vw - 240px - 23vh)) top;
+    background-size: auto 100%;
+    -webkit-mask-image: none;
+    mask-image: none;
+  }
+}
+
+.login-label {
+  @apply block mb-2.5 text-lg sm:text-xl font-bold text-[#302E2C];
+}
+
+.login-icon {
+  @apply absolute left-5 top-1/2 -translate-y-1/2 text-[#1D1F2B] pointer-events-none;
+}
+
+.login-input {
+  @apply w-full h-14 sm:h-16 pl-14 rounded-xl border border-[#8B8985] bg-white text-lg text-[#302E2C];
+}
+
+.login-input:focus {
+  border-color: #302E2C;
+  outline: 3px solid #FFCB08;
+}
+
+/* Le password salvate non devono colorare i campi. */
+.login-input:-webkit-autofill {
+  -webkit-text-fill-color: #302E2C;
+  box-shadow: inset 0 0 0 100px #FFFFFF;
+}
+
+/* Edge aggiunge un secondo occhio. */
+.login-input::-ms-reveal {
+  display: none;
+}
+
+.login-submit {
+  @apply relative w-full h-14 sm:h-16 flex items-center justify-center gap-3 rounded-xl bg-[#FFCB08] hover:bg-[#F2BF00] text-black text-2xl font-bold transition-transform active:scale-[0.98] disabled:opacity-70;
+}
+
+.login-submit:focus-visible {
+  outline: 3px solid #302E2C;
+  outline-offset: 2px;
+}

@@ -117,7 +117,7 @@
   },
   "instructions_to_main_agent": [
     "1. HEADER: Must be fixed height (h-16 or h-20), Background #F5C518. Logo/Text left, 'Esci' button right (black).",
-    "2. LOGIN: Full screen. Use the 'login_bg' image with an overlay. Centered white card for inputs.",
+    "2. LOGIN: Full screen, cream background (#FFFCF3), logo and pasta drawings from 'frontend/src/assets/login', yellow button (#FFCB08). No card, no external photo.",
     "3. CASSA (Cashier): Priority is speed. Input field should be auto-focused. List should show latest orders at top.",
     "4. BOLLITORE (Kitchen): Orders are cards. Background color of the card header changes based on timer status (Green -> Red).",
     "5. TIMERS: Use specific colors requested. Green (<2m), Pink/Red (>2m), White (Not started).",
