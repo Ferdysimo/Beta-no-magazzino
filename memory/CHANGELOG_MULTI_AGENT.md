@@ -178,6 +178,17 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 ## 📋 LOG MODIFICHE / CHANGE LOG
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
+### [2026-12-24 12:14 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
+**Tipo**: feature | notifiche | controlli
+**File toccati**:
+- `backend/app/routers/federico_notifications.py` (nuovo), `backend/app/services/closure_notifications.py` (nuovo), `backend/app/services/deposit_checks.py` (nuovo), `backend/app/services/vers_html.py`, `backend/app/schemas/documents.py`, `backend/app/schemas/__init__.py`, `backend/app/bootstrap.py`
+- `frontend/src/pages/NotificheFedericoPage.js`, `ControlloVersamentiPage.js`, `ControlloArrotondamentiPage.js` (nuove), `FedericoHubPage.js`, `ToolsHubPage.js`, `HomePage.js`, `frontend/src/App.js`
+- `frontend/src/utils/depositReceipt.js`, `depositReader.js`, `formatEuro.js` (nuovi), `formatDate.js`; `frontend/src/components/FedericoCheckLayout.js`, `NotificationBadge.js` (nuovi), `frontend/src/hooks/useFedericoNotifications.js` (nuovo)
+- test backend e frontend collegati, `memory/PRD.md`, `memory/CHANGELOG_MULTI_AGENT.md`
+**Descrizione**: Nuovo riquadro `Notifiche` in `Controlli` di Federico, con il numero degli avvisi nuovi anche sulla Home: per decisione del titolare segnala solo le chiusure (report o piatti) non caricate entro la mezzanotte di quella giornata, distinguendo quelle mai arrivate da quelle arrivate in ritardo. Dalle Notifiche si aprono `Controllo versamenti` (importo letto dalla foto contro il numero nero del `VERS`, per locale) e `Controllo arrotondamenti` (giorni con `ARR` oltre 5 euro). Per decisione del titolare la pagina Versamenti dei locali resta invariata, si leggono solo le foto senza descrizione e conta solo la riga `TOTALE IMPORTO (EURO)`. Regole complete in PRD 6.7.
+**Testato**: 491 test backend passati e 38 saltati, piu il test di integrazione `test_phase3_isolated_integration.py` su MongoDB locale usa e getta. Frontend: 171 test passati, 2 falliti in `MediaLocaliPage.test.js` gia noti e solo su questo PC. Build riuscita. Provate in Edge con scontrini inventati, computer e telefono; un locale e Simone vengono rimandati alla Home. Lettore misurato in locale su 77 foto reali, copiate con autorizzazione del titolare e poi cancellate: 69 lette con certezza, nessuna sbagliata; 8 restano `Da guardare`.
+**Note per il prossimo agente**: non togliere la rilettura con e senza ombre: da sola la versione senza ombre scambia a volte 5 e 9. Le righe `Estimating resolution` in console vengono dal motore OCR e non sono errori. I locali inviano spesso due chiusure al giorno, quindi conta quella dopo l'ultimo ordine, con due ore di tolleranza: verificata in sola lettura sugli orari reali di un mese, nessun ultimo ordine dopo mezzanotte. In un locale molte foto di versamenti veri hanno una descrizione (per esempio una sola lettera) e quindi non vengono lette: il titolare ha confermato che era un errore dei cassieri e che la regola resta "solo senza descrizione". Non provata su iPhone. Contratto OpenAPI: 107 percorsi. Nuove collezioni `federico_notification_state` e `versamento_readings`, create al primo uso. Deploy: `git pull`, `npm run build` e **riavvio backend**; nessun pip install, migrazione o variabile ambiente.
+
 ### [2026-12-24 11:15 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
 **Tipo**: documentazione | proposta grafica
 **File toccati**:

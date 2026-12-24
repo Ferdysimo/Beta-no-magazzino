@@ -3,6 +3,8 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import Header from '../components/Header';
 import SystemAlertsBanner from '../components/SystemAlertsBanner';
+import NotificationBadge from '../components/NotificationBadge';
+import useFedericoNotifications from '../hooks/useFedericoNotifications';
 import axios from 'axios';
 import { BadgeEuro, ClipboardCheck, Settings2, ShieldCheck, Warehouse } from 'lucide-react';
 
@@ -14,6 +16,7 @@ const HomePage = () => {
   const navigate = useNavigate();
   const [restaurants, setRestaurants] = useState([]);
   const isSimone = restaurant?.username === 'Simone';
+  const unreadNotifications = useFedericoNotifications(token, isFederico && !effectiveRestaurant);
 
   // Magazziniere goes straight to magazzino
   useEffect(() => {
@@ -216,8 +219,11 @@ const HomePage = () => {
               >
                 <ShieldCheck size={22} className="text-gray-700 shrink-0" aria-hidden="true" />
                 <span>
-                  <span className="block font-bold text-lg text-gray-800">Controlli</span>
-                  <span className="block text-xs text-gray-500 mt-0.5">Caricamenti, movimenti e storico chiusure</span>
+                  <span className="flex items-center gap-2 font-bold text-lg text-gray-800">
+                    Controlli
+                    <NotificationBadge count={unreadNotifications} />
+                  </span>
+                  <span className="block text-xs text-gray-500 mt-0.5">Notifiche, caricamenti, movimenti e storico chiusure</span>
                 </span>
               </button>
               )}

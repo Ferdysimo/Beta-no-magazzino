@@ -1,5 +1,6 @@
 import {
   BadgeEuro,
+  Bell,
   ClipboardList,
   FileClock,
   FileUp,
@@ -7,15 +8,24 @@ import {
   Wine,
 } from 'lucide-react';
 
+import { useAuth } from '../contexts/AuthContext';
+import useFedericoNotifications from '../hooks/useFedericoNotifications';
 import ToolsHubPage from './ToolsHubPage';
 
 
 export const FEDERICO_HUBS = {
   controlli: {
     title: 'Controlli',
-    description: 'Caricamenti, movimenti di cassa e storico chiusure',
+    description: 'Notifiche, caricamenti, movimenti di cassa e storico chiusure',
     icon: ClipboardList,
     items: [
+      {
+        testId: 'hub-federico-notifiche',
+        title: 'Notifiche',
+        description: 'Chiusure non caricate, versamenti e arrotondamenti',
+        path: '/federico/notifiche',
+        icon: Bell,
+      },
       {
         testId: 'hub-federico-caricamenti',
         title: 'Controllo caricamenti',
@@ -62,8 +72,16 @@ export const FEDERICO_HUBS = {
   },
 };
 
-const FedericoHubPage = ({ section }) => (
-  <ToolsHubPage hub={FEDERICO_HUBS[section]} />
-);
+const FedericoHubPage = ({ section }) => {
+  const { token } = useAuth();
+  const unread = useFedericoNotifications(token, section === 'controlli');
+
+  return (
+    <ToolsHubPage
+      hub={FEDERICO_HUBS[section]}
+      badges={{ '/federico/notifiche': unread }}
+    />
+  );
+};
 
 export default FedericoHubPage;

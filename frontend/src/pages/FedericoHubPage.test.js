@@ -1,5 +1,6 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
+import axios from 'axios';
 
 import FedericoHubPage, { FEDERICO_HUBS } from './FedericoHubPage';
 
@@ -11,6 +12,8 @@ jest.mock('react-router-dom', () => ({
 }), { virtual: true });
 
 jest.mock('../components/Header', () => () => <div data-testid="header" />);
+jest.mock('axios', () => ({ __esModule: true, default: { get: jest.fn() } }));
+jest.mock('../contexts/AuthContext', () => ({ useAuth: () => ({ token: 'token' }) }));
 
 global.IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -20,6 +23,8 @@ describe('FedericoHubPage', () => {
 
   beforeEach(() => {
     mockNavigate.mockReset();
+    axios.get.mockReset();
+    axios.get.mockResolvedValue({ data: { unread: 0 } });
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -51,6 +56,18 @@ describe('FedericoHubPage', () => {
       }
     },
   );
+
+  test('mostra sul riquadro Notifiche quante sono nuove', async () => {
+    axios.get.mockResolvedValue({ data: { unread: 3 } });
+    await renderSection('controlli');
+    const badge = container.querySelector('[data-testid="hub-federico-notifiche"] [data-testid="notification-badge"]');
+    expect(badge.textContent).toBe('3');
+  });
+
+  test('i prezzi non leggono le notifiche', async () => {
+    await renderSection('prezzi');
+    expect(axios.get).not.toHaveBeenCalled();
+  });
 
   test('torna alla Home di Federico', async () => {
     await renderSection('controlli');

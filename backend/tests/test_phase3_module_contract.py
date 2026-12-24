@@ -25,6 +25,7 @@ from app.core.ws_manager import manager
 from app.routers import (
     beverages,
     documents,
+    federico_notifications,
     invoices,
     system,
     upload_attempts,
@@ -33,14 +34,14 @@ from app.routers import (
 )
 
 
-EXPECTED_OPENAPI_SHA256 = "5d989ff34069ccb055d7f3454aab4c38268e8b5f8e4b6ff3460971718682c134"
+EXPECTED_OPENAPI_SHA256 = "37e177dcd284895578a518b183ae4bb204d3846d6802a40cb05617cdb37823dc"
 
 
 def test_phase3_keeps_exact_openapi_contract_and_unique_routes():
     schema = server.app.openapi()
     payload = json.dumps(schema, sort_keys=True, separators=(",", ":")).encode()
     assert hashlib.sha256(payload).hexdigest() == EXPECTED_OPENAPI_SHA256
-    assert len(schema["paths"]) == 102
+    assert len(schema["paths"]) == 107
 
     route_pairs = [
         (method, route.path)
@@ -58,6 +59,7 @@ def test_phase3_router_ownership_counts_are_stable():
     assert len(beverages.router.routes) == 8
     assert len(documents.router.routes) == 16
     assert len(upload_attempts.router.routes) == 2
+    assert len(federico_notifications.router.routes) == 5
     assert len(websocket.router.routes) == 2
 
 

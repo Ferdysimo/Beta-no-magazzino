@@ -116,7 +116,7 @@ essere verificati durante il rollout P0-B, non dati per acquisiti.
 | Anonimo | Nessun tenant | Login, endpoint tecnici pubblici minimi, apertura di un upload solo con URL firmato valido | Tutti i dati operativi |
 | Locale (`restaurant`) | Solo il proprio locale | Ordini, tablet, Report del giorno, documenti del locale, richieste merce e conferma ricezione | Impersonazione, configurazioni globali, dati di altri locali |
 | Magazziniere (`magazzino`) | Magazzino centrale | Evasione richieste, carichi, DDT, consultazione prodotti, stock e movimenti necessari al flusso operativo | Creazione/modifica/cancellazione catalogo prodotti e fornitori, forzatura quantita |
-| Federico (`supervisor`) | Locale selezionato | Selezione locale, Report e storico, Numeri, storico chiusure, audit Cassa, diagnostica, controllo caricamenti chiusure, dizionario paste e listino bevande secondo le route abilitate | Magazzino globale, Analisi mensile completa, documenti globali, creazione locali e mutazioni globali |
+| Federico (`supervisor`) | Locale selezionato | Selezione locale, Report e storico, Numeri, storico chiusure, audit Cassa, diagnostica, controllo caricamenti chiusure, notifiche sulle chiusure mancanti, controllo versamenti e arrotondamenti, dizionario paste e listino bevande secondo le route abilitate | Magazzino globale, Analisi mensile completa, documenti globali, creazione locali e mutazioni globali |
 | Admin (`admin`) | Globale o locale selezionato | Amministrazione operativa, impersonazione, mutazioni globali, export e correzioni autorizzate | Creazione nuovi locali riservata a Simone |
 | Simone (`admin`) | Globale o locale selezionato | Tutte le capacita Admin, controllo caricamenti chiusure e creazione/configurazione iniziale di nuovi locali | Nessun bypass fuori dalle route autorizzate |
 
@@ -153,7 +153,7 @@ anonimo, locale, magazzino, Federico, Admin e Simone.
   `Impostazioni amministrative` (creazione locali, Laboratorio).
 - La Home globale di Federico mantiene la selezione locali, `Numeri` e
   `Report spicci globale`; gli altri strumenti sono raccolti in due hub
-  Federico-only: `Controlli` (caricamenti chiusure, singoli movimenti e storico
+  Federico-only: `Controlli` (notifiche, caricamenti chiusure, singoli movimenti e storico
   chiusure) e `Impostazioni prezzi` (listini di bevande e paste). La Diagnostica
   live non viene mostrata nell'account Federico.
 - La revoca mirata dell'account `Admin` e attiva in produzione dal 6 agosto
@@ -570,8 +570,58 @@ La retention di 90 giorni riguarda le foto, mai i dati registrati:
   strutturato resta al suo posto per lo storico.
 
 Gli importi di versamenti e chiusure non hanno un campo proprio: se non sono
-scritti nella descrizione esistono solo nella foto. Anche per le fatture dei
+scritti nella descrizione esistono solo nella foto. Per i versamenti l'importo
+viene letto dalla foto nel `Controllo versamenti` di Federico, descritto sotto. Anche per le fatture dei
 locali la pagina invia fornitore, data e numero DDT, non l'importo.
+
+La pagina `Notifiche` nell'hub `Controlli` di Federico elenca le chiusure non
+caricate entro mezzanotte negli ultimi 14 giorni:
+
+- un avviso per locale e giorno, solo a giornata finita, quando a mezzanotte manca
+  la foto del report, quella dei piatti o entrambe. Prima di mezzanotte non segnala
+  nulla;
+- conta l'ultima chiusura del giorno, inviata dopo l'ultimo ordine o al massimo
+  due ore prima: quella del pomeriggio da sola non basta, ma basta se la sera il
+  locale e rimasto chiuso. Senza ordini il locale e considerato chiuso;
+- una chiusura arrivata dopo mezzanotte non cancella l'avviso: il testo diventa
+  `caricata in ritardo`, con giorno e ora. Vale per il giorno precedente se arriva
+  prima delle 06:00, oppure per il giorno scritto se il locale ha cambiato la data;
+- il calcolo avviene alla lettura. Il numero sulla Home e nell'hub conta solo gli
+  avvisi non ancora aperti;
+- non esistono email o notifiche push per questi avvisi;
+- `GET /api/federico/notifications` e `POST /api/federico/notifications/read`
+  sono riservate esclusivamente a Federico.
+
+Dalle `Notifiche` Federico apre due pagine di controllo, entrambe sugli ultimi 30
+giorni e riservate solo a Federico.
+
+`Controllo versamenti` (`/federico/notifiche/versamenti`), con scelta del locale:
+
+- confronta ogni numero **nero** della casella `VERS` del Report con l'importo
+  scritto sulla foto del versamento; i numeri rossi non contano;
+- legge soltanto le foto **senza descrizione** e soltanto la voce
+  `TOTALE IMPORTO (EURO)`, con l'importo tutto a destra. Il conteggio delle
+  banconote non viene usato. Piu scontrini nella stessa foto si sommano;
+- la lettura avviene nel browser di Federico con Tesseract.js gia presente nel
+  progetto: nessuna foto va a servizi esterni e nessun costo. Ogni foto si legge
+  una volta sola e il risultato resta in `versamento_readings`;
+- un importo e certo solo se piu letture della stessa riga vanno d'accordo. Se non
+  lo e, la riga resta `Da guardare` e Federico scrive l'importo che vede: una sua
+  conferma non viene mai sostituita da una lettura automatica;
+- importi uguali si abbinano fino a tre giorni di distanza, importi diversi solo
+  fino a un giorno. Il numero senza foto diventa `Manca la foto` dopo il giorno
+  successivo; la foto senza numero nero e `Manca nel Report`;
+- le foto con descrizione non si leggono. Quelle delle mance si ignorano; le altre
+  compaiono come `Foto con descrizione` solo se il numero non ha un'altra foto;
+- la pagina Versamenti dei locali resta invariata: nessun importo da inserire e
+  nessuna traccia della lettura;
+- route: `GET /api/federico/deposit-checks` e
+  `PUT /api/federico/deposit-checks/{versamento_id}`, solo Federico.
+
+`Controllo arrotondamenti` (`/federico/notifiche/arrotondamenti`) elenca, per tutti
+i locali, i giorni chiusi con `ARR` oltre 5 euro in piu o in meno: lo stesso limite
+che colora di rosso la cella nello `Storico chiusure`. Route
+`GET /api/federico/rounding-checks`, solo Federico.
 
 Il caricamento delle foto di chiusura mantiene inoltre un registro persistente
 di soli metadati, separato dalla Diagnostica live. Per ogni tentativo registra

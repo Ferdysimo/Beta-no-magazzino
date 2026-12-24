@@ -3,9 +3,10 @@ import { useNavigate } from 'react-router-dom';
 import { ArrowLeft, ChevronRight } from 'lucide-react';
 
 import Header from '../components/Header';
+import NotificationBadge from '../components/NotificationBadge';
 
 
-const ToolsHubPage = ({ hub }) => {
+const ToolsHubPage = ({ hub, badges = {} }) => {
   const navigate = useNavigate();
   if (!hub) return null;
   const HubIcon = hub.icon;
@@ -54,7 +55,10 @@ const ToolsHubPage = ({ hub }) => {
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="flex items-center justify-between gap-3">
-                      <span className="font-bold text-lg text-gray-900">{item.title}</span>
+                      <span className="flex items-center gap-2 font-bold text-lg text-gray-900">
+                        {item.title}
+                        <NotificationBadge count={badges[item.path]} />
+                      </span>
                       <ChevronRight size={19} className="text-gray-400 group-hover:text-yellow-700 shrink-0" aria-hidden="true" />
                     </span>
                     <span className="block text-sm text-gray-500 mt-1">{item.description}</span>

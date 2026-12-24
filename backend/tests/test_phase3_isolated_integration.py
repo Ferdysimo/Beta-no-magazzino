@@ -3,7 +3,7 @@ import base64
 import os
 import sys
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import httpx
@@ -30,6 +30,8 @@ import server
 from app import bootstrap
 from app.core.config import UPLOADS_DIR
 from app.core.security import pwd_context
+from app.core.time import ROME_TZ
+from app.services.closure_notifications import list_closure_notifications
 
 
 PNG_1X1 = "data:image/png;base64," + base64.b64encode(
@@ -507,6 +509,136 @@ async def _exercise_phase3_domains():
             chiusura_id = chiusura.json()["id"]
             chiusura_doc = await server.db.chiusure.find_one({"id": chiusura_id})
             created_files.add(chiusura_doc["image_file"])
+
+            # Two days ago the locale worked but only sent the afternoon closure
+            flaminio_id = chiusura_doc["restaurant_id"]
+            past_day = datetime.now(ROME_TZ).replace(
+                hour=0, minute=0, second=0, microsecond=0
+            ) - timedelta(days=2)
+
+            def at(hour, minute):
+                return (past_day + timedelta(hours=hour, minutes=minute)).astimezone(
+                    timezone.utc
+                ).isoformat()
+
+            await server.db.archived_orders.insert_many([
+                {"id": f"old-{index}", "restaurant_id": flaminio_id, "created_at": at(*moment)}
+                for index, moment in enumerate(((12, 30), (21, 40)))
+            ])
+            await server.db.chiusure.insert_one({
+                "id": "afternoon", "restaurant_id": flaminio_id, "tipologia": "Report",
+                "image_file": "x.jpg", "piatti_file": "y.jpg",
+                "chiusura_date": at(17, 10), "created_at": at(17, 10),
+            })
+
+            async def notifications():
+                response = await client.get(
+                    "/api/federico/notifications", headers=federico_headers
+                )
+                assert response.status_code == 200, response.text
+                return response.json()
+
+            found = await notifications()
+            assert found["unread"] == 1
+            assert [
+                (item["location"], item["date"], item["missing"]) for item in found["items"]
+            ] == [("Flaminio", past_day.date().isoformat(), ["report", "piatti"])]
+            # The day is checked only once it is over, at midnight
+            midnight = past_day + timedelta(days=1)
+            before = await list_closure_notifications(midnight - timedelta(minutes=1))
+            assert before["items"] == []
+            assert len((await list_closure_notifications(midnight))["items"]) == 1
+            for headers in (admin_headers, simone_headers, flaminio_headers, warehouse_headers):
+                assert (await client.get(
+                    "/api/federico/notifications", headers=headers
+                )).status_code == 403
+            assert (await client.post(
+                "/api/federico/notifications/read", headers=federico_headers
+            )).status_code == 200
+            found = await notifications()
+            assert (found["unread"], len(found["items"])) == (0, 1)
+            # Uploaded after midnight: the notice stays and says it was late
+            await server.db.chiusure.insert_one({
+                "id": "late", "restaurant_id": flaminio_id, "tipologia": "Piatti",
+                "image_file": "x.jpg", "piatti_file": "",
+                "chiusura_date": at(22, 0), "created_at": at(33, 0),
+            })
+            [late] = (await notifications())["items"]
+            assert (late["missing"], late["late"]) == (["report"], ["piatti"])
+            await server.db.chiusure.update_one(
+                {"id": "late"}, {"$set": {"piatti_file": "y.jpg"}}
+            )
+            [late] = (await notifications())["items"]
+            assert (late["missing"], late["late"]) == ([], ["report", "piatti"])
+            assert datetime.fromisoformat(late["late_at"]) == datetime.fromisoformat(at(33, 0))
+            # Uploaded by midnight: nothing to notify
+            await server.db.chiusure.update_one(
+                {"id": "late"}, {"$set": {"chiusura_date": at(22, 0), "created_at": at(22, 0)}}
+            )
+            assert (await notifications())["items"] == []
+
+            # Deposit photos against the black number of the VERS cell
+            day = past_day.date().isoformat()
+            await server.db.versamenti.insert_many([
+                {
+                    "id": f"deposit-{index}", "restaurant_id": flaminio_id,
+                    "description": text, "image_file": "x.jpg", "created_at": at(18, index),
+                }
+                for index, text in enumerate(("", "Mance"))
+            ])
+            await server.db.cash_daily_counts.update_one(
+                {"restaurant_id": flaminio_id, "date_rome": day},
+                {"$set": {
+                    "vers": '1000<span style="color: #dc2626">+50</span>', "vers_color": "",
+                    "arr": "=10-2,5", "comments": {"arr": "resto"},
+                }},
+                upsert=True,
+            )
+
+            async def deposit():
+                response = await client.get(
+                    "/api/federico/deposit-checks",
+                    params={"restaurant_id": flaminio_id}, headers=federico_headers,
+                )
+                assert response.status_code == 200, response.text
+                [item] = [row for row in response.json()["items"] if row["date"] == day]
+                return item["status"], item["report_amount"], item["photo"]["amount"]
+
+            async def read(**body):
+                return (await client.put(
+                    "/api/federico/deposit-checks/deposit-0", json=body, headers=federico_headers
+                )).status_code
+
+            assert await deposit() == ("to_read", 1000, None)
+            assert await read(amount=1900, certain=False) == 200
+            assert await deposit() == ("to_check", 1000, None)
+            assert await read(amount=1900, certain=True) == 200
+            assert await deposit() == ("different", 1000, 1900)
+            assert await read(amount=1000, confirmed=True) == 200
+            # An automatic reading never replaces what Federico confirmed
+            assert await read(amount=1900, certain=True) == 200
+            assert await deposit() == ("ok", 1000, 1000)
+            assert (await client.put(
+                "/api/federico/deposit-checks/deposit-1", json={"amount": 5},
+                headers=federico_headers,
+            )).status_code == 404
+            # The page of the locale does not show what was read
+            assert not {"amount", "certain", "confirmed"} & set((await client.get(
+                "/api/versamenti", headers=flaminio_headers
+            )).json()[0])
+
+            roundings = (await client.get(
+                "/api/federico/rounding-checks", headers=federico_headers
+            )).json()
+            assert [
+                (row["location"], row["date"], row["value"], row["comment"])
+                for row in roundings["items"]
+            ] == [("Flaminio", day, 7.5, "resto")]
+            for headers in (admin_headers, simone_headers, flaminio_headers, warehouse_headers):
+                for path in ("deposit-checks", "rounding-checks"):
+                    assert (await client.get(
+                        f"/api/federico/{path}", headers=headers
+                    )).status_code == 403
 
             beverages = await client.get("/api/beverages", headers=flaminio_headers)
             assert beverages.status_code == 200

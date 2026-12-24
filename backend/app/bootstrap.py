@@ -22,6 +22,7 @@ from app.routers.orders import router as orders_router
 from app.routers.report import router as report_router
 from app.routers.system import router as system_router
 from app.routers.upload_attempts import router as upload_attempts_router
+from app.routers.federico_notifications import router as federico_notifications_router
 from app.routers.warehouse import router as warehouse_router
 from app.routers.websocket import router as websocket_router
 from app.services.seeding import _ensure_beverages_seeded
@@ -261,6 +262,7 @@ api_router.include_router(warehouse_router)
 api_router.include_router(beverages_router)
 api_router.include_router(documents_router)
 api_router.include_router(upload_attempts_router)
+api_router.include_router(federico_notifications_router)
 api_router.include_router(laboratory_router)
 
 

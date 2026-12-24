@@ -50,6 +50,9 @@ import FotografieMagazzinoPage from './pages/FotografieMagazzinoPage';
 import ReportSpicciGlobalePage from './pages/ReportSpicciGlobalePage';
 import SimoneHubPage from './pages/SimoneHubPage';
 import FedericoHubPage from './pages/FedericoHubPage';
+import NotificheFedericoPage from './pages/NotificheFedericoPage';
+import ControlloVersamentiPage from './pages/ControlloVersamentiPage';
+import ControlloArrotondamentiPage from './pages/ControlloArrotondamentiPage';
 import UpdateBanner from './components/UpdateBanner';
 import FrontendDiagnostics from './components/FrontendDiagnostics';
 import RouteScrollRestoration from './components/RouteScrollRestoration';
@@ -313,6 +316,27 @@ function AppRoutes() {
         <ProtectedRoute>
           <FedericoOnlyRoute>
             <FedericoHubPage section="controlli" />
+          </FedericoOnlyRoute>
+        </ProtectedRoute>
+      } />
+      <Route path="/federico/notifiche" element={
+        <ProtectedRoute>
+          <FedericoOnlyRoute>
+            <NotificheFedericoPage />
+          </FedericoOnlyRoute>
+        </ProtectedRoute>
+      } />
+      <Route path="/federico/notifiche/versamenti" element={
+        <ProtectedRoute>
+          <FedericoOnlyRoute>
+            <ControlloVersamentiPage />
+          </FedericoOnlyRoute>
+        </ProtectedRoute>
+      } />
+      <Route path="/federico/notifiche/arrotondamenti" element={
+        <ProtectedRoute>
+          <FedericoOnlyRoute>
+            <ControlloArrotondamentiPage />
           </FedericoOnlyRoute>
         </ProtectedRoute>
       } />

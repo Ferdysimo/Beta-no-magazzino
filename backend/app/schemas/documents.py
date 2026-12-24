@@ -1,6 +1,6 @@
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class InvoiceCreate(BaseModel):
@@ -35,6 +35,13 @@ class VersamentoCreate(BaseModel):
     control_code: str = ""
     image_data: str = ""
     versamento_date: str = None
+
+
+class DepositReading(BaseModel):
+    # None: the amount in the photo could not be read.
+    amount: Optional[float] = Field(default=None, gt=0, le=100000)
+    certain: bool = False
+    confirmed: bool = False
 
 
 class ChiusuraCreate(BaseModel):

@@ -8,6 +8,7 @@ from .diagnostics import (
 from .documents import (
     ChiusuraCreate,
     ChiusuraPiattiUpload,
+    DepositReading,
     FatturaGlobaleCreate,
     FatturaUpload,
     InvoiceCreate,

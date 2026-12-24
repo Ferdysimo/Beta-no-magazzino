@@ -17,6 +17,15 @@ export const formatItalianDateTime = (iso) => {
   return `${day} ${month} ${year} alle ${hh}:${mm}`;
 };
 
+// Giorno di lavoro 'AAAA-MM-GG': "23 dicembre" oppure "mercoledì 23 dicembre".
+export const formatDayItalian = (day, withWeekday = false) => (
+  new Date(`${day}T12:00:00`).toLocaleDateString('it-IT', {
+    day: 'numeric',
+    month: 'long',
+    ...(withWeekday ? { weekday: 'long' } : {}),
+  })
+);
+
 export const formatItalianDate = (iso) => {
   if (!iso) return '';
   const d = new Date(iso);

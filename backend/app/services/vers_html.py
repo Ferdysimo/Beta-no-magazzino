@@ -76,3 +76,46 @@ def sanitize_vers_html(value) -> str:
         return parser.result()
     except Exception:
         return html.escape(str(value)[:2000], quote=False)
+
+
+_VERS_NUMBER_RE = re.compile(r"\d+(?:[.,]\d+)?")
+
+
+class _VersColorReader(HTMLParser):
+    def __init__(self, legacy_red: bool) -> None:
+        super().__init__(convert_charrefs=True)
+        self.colors = [legacy_red]
+        self.segments: list[list] = []
+
+    def handle_starttag(self, tag: str, attrs) -> None:
+        color = _canonical_color(dict(attrs).get("style") or "")
+        self.colors.append(color == "#dc2626" if color else self.colors[-1])
+
+    def handle_endtag(self, tag: str) -> None:
+        if len(self.colors) > 1:
+            self.colors.pop()
+
+    def handle_data(self, data: str) -> None:
+        red = self.colors[-1]
+        if self.segments and self.segments[-1][1] == red:
+            self.segments[-1][0] += data
+        else:
+            self.segments.append([data, red])
+
+
+def black_vers_numbers(value, legacy_color: str = "") -> list[float]:
+    """Return the numbers written in black in the VERS field.
+
+    As in the Report, text without its own colour is black unless the whole
+    cell was red (``vers_color``). Every black number is one deposit.
+    """
+    reader = _VersColorReader(_canonical_color(f"color: {legacy_color}") == "#dc2626")
+    reader.feed(sanitize_vers_html(value))
+    reader.close()
+    numbers = (
+        round(float(match.replace(",", ".")), 2)
+        for text, red in reader.segments
+        if not red
+        for match in _VERS_NUMBER_RE.findall(text)
+    )
+    return [number for number in numbers if number > 0]
