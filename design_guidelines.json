@@ -8,7 +8,7 @@
   "typography": {
     "font_family": {
       "headings": "Barlow Condensed, sans-serif",
-      "body": "DM Sans, sans-serif",
+      "body": "Device system font (DM Sans is deliberately not loaded: its zero looks like an O and it is wider in the Report)",
       "mono": "JetBrains Mono, monospace"
     },
     "scale": {
@@ -20,7 +20,7 @@
       "caption": "text-sm font-medium uppercase tracking-wider text-muted-foreground"
     },
     "imports": [
-      "@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=DM+Sans:opsz,wght@9..40,400;500;700&display=swap');"
+      "@import url('https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@400;500;600;700&family=Montserrat:wght@400;700&display=swap');"
     ]
   },
   "colors": {

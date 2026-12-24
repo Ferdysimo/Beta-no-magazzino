@@ -178,6 +178,14 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 ## 📋 LOG MODIFICHE / CHANGE LOG
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
+### [2026-12-24 10:30 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
+**Tipo**: fix | ui | caratteri
+**File toccati**:
+- `frontend/src/index.css`, `design_guidelines.json`, `memory/CHANGELOG_MULTI_AGENT.md`
+**Descrizione**: Il link dei caratteri era scritto male da marzo 2026 e Google rispondeva 400: titoli e testi usavano i caratteri di riserva. Il titolare ha visto il confronto e ha scelto di correggere solo i titoli. Ora si caricano Barlow Condensed (titoli) e Montserrat (login) con un solo link; DM Sans non si carica apposta, perche il suo zero sembra una O e nel Report e piu largo (il totale bevande usciva dal riquadro). Testi, cifre e login restano come prima.
+**Testato**: il link risponde 200. Suite frontend 121 superati e 2 falliti, gli stessi di `MediaLocaliPage.test.js` gia noti in locale (`2.986` contro `2986`). Build di produzione riuscita. Backend vero con database locale vuoto e dati inventati: 49 pagine confrontate prima e dopo a 1366x768 e 390x844, nessun titolo tagliato, nessuna pagina piu larga o piu alta, nessun errore; su telefono 9 pagine si accorciano. Login identico al pixel. Non provati iPhone, tablet reali e le pagine di dettaglio o modifica con un id (carico, richiesta, DDT).
+**Note per il prossimo agente**: non rimettere DM Sans nel link senza chiederlo al titolare; `font-family` lo nomina ancora, ma cade sul carattere del dispositivo. Problema gia presente e non toccato: su telefono in `/cassa` il pulsante Invia esce dallo schermo. Deploy: `git pull` e `npm run build`; nessun riavvio backend, pip install, migrazione o variabile.
+
 ### [2026-12-24 10:05 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
 **Tipo**: ui | login
 **File toccati**:
