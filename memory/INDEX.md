@@ -78,6 +78,9 @@ aperti. Non contiene credenziali o istruzioni segrete.
 - [`FEATURE_BACKLOG_DETAILS.md`](plans/FEATURE_BACKLOG_DETAILS.md): specifiche
   estese delle idee future e dei lavori Report ancora da implementare.
   `TODO.md` ne e il riepilogo operativo.
+- [`Restyling Pastasciutta - opzione 1/`](<plans/Restyling Pastasciutta - opzione 1/>):
+  confronto in immagini, oggi e proposta, di tutte le pagine. Proposta del 24
+  dicembre 2026 non ancora approvata ne applicata; dati inventati.
 
 ### `archive/`
 

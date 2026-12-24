@@ -178,6 +178,14 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 ## 📋 LOG MODIFICHE / CHANGE LOG
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
+### [2026-12-24 11:15 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
+**Tipo**: documentazione | proposta grafica
+**File toccati**:
+- `memory/plans/Restyling Pastasciutta - opzione 1/` (nuova, 11 immagini), `memory/INDEX.md`, `memory/CHANGELOG_MULTI_AGENT.md`
+**Descrizione**: Il titolare valuta un restyling di tutte le pagine sullo stile del nuovo login e ha chiesto di conservare qui il confronto. Ogni immagine mette a sinistra la pagina di oggi e a destra l'opzione 1 "semplice", per tutte le pagine tranne il login. **E solo una proposta: non e approvata e nessun file dell'app e cambiato.**
+**Testato**: 54 schermate in versione desktop 1440x900, prese dalla build locale del codice `134bfdc` con database locale e dati inventati; stile applicato solo al momento della foto. Nessuna pagina piu larga; le Home di Simone, amministratore e Federico si allungano di 14 pixel per il logo. Non provata su telefono e tablet. Controllo igiene della repository superato.
+**Note per il prossimo agente**: il titolare non vuole lo sfondo crema nelle pagine: fondo `#F5F5F5` come oggi. Resto della proposta: barra e pulsanti principali `#FFCB08`, testo e pulsanti scuri `#302E2C`, secondari `#FFF3C4` o bianchi con bordo scuro, bordi `#E2E2E2`, angoli da 8 a 14 pixel, logo di `frontend/src/assets/login/logo.svg` al centro della barra e pasta ai lati solo nelle Home. Restano uguali i colori con un significato (timer, cancellazione, colonne del Report e dello Storico chiusure) e il DDT stampato. Deploy: nessuno; niente build, riavvio, pip install, migrazione o variabile.
+
 ### [2026-12-24 10:30 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
 **Tipo**: fix | ui | caratteri
 **File toccati**:
