@@ -178,6 +178,16 @@ REACT_APP_BACKEND_URL=https://pasta-app.it
 ## 📋 LOG MODIFICHE / CHANGE LOG
 > **⬇️ Aggiungere nuove voci QUI SOTTO, in cima alla lista (più recente in alto). ⬇️**
 
+### [2026-12-28 10:40 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
+**Tipo**: fix | tablet | tempo reale
+**File toccati**:
+- `frontend/src/contexts/OrderContext.js`, `frontend/src/utils/orderSync.js` (nuovo), `frontend/src/contexts/OrderContext.test.js` (nuovo)
+- `backend/app/core/ws_manager.py`, `backend/tests/test_ws_manager.py` (nuovo)
+- `memory/PRD.md`, `memory/CHANGELOG_MULTI_AGENT.md`
+**Descrizione**: Due locali hanno segnalato paste presenti su un tablet e assenti sull'altro. Causa: la pagina leggeva la lista all'apertura e si collegava al WebSocket circa 0,6 secondi dopo; un ordine creato in mezzo non era nella lista e non veniva inviato. Alla prima connessione non c'era una rilettura e il controllo ogni 15 secondi si spegneva proprio a collegamento riuscito, quindi l'ordine restava assente fino al ricaricamento. Il server lo aveva sempre salvato. Ora la lista viene riletta a ogni collegamento e ogni 15 secondi. La rilettura e un confronto, non una sostituzione: se nulla e cambiato lo stato resta identico (nessun ridisegno e nessuna nuova richiesta del numero in Cassa); conserva gli ordini oltre il limite di 500 della risposta e quelli completati; riapplica i messaggi arrivati mentre la risposta era in viaggio; scarta le risposte superate; non fa riapparire un ordine appena eliminato. Nel backend l'invio ai dispositivi scorre una copia della lista, perche una disconnessione durante l'invio faceva saltare il dispositivo successivo.
+**Testato**: guasto ricreato prima della correzione (lista `1,2,3,4,5,6,8`) in test e in Edge, su `/bollitore` e `/generale`; con la correzione l'ordine 7 compare in circa un secondo. 9 test nuovi del contesto ordini e 2 del gestore WebSocket. Suite backend 518 superati e 38 saltati. Suite frontend: falliscono solo i 2 test gia noti di `MediaLocaliPage.test.js`, solo su questo PC. Build riuscita. Con 500 ordini mai cancellati e timer oltre un'ora, CPU rallentata 4 volte: 500 righe stabili, lavoro del browser 16% prima e dopo; cancellati 300 da un altro dispositivo, restano 200 per oltre 30 secondi. Backend locale con 20 dispositivi: creare un ordine resta a 5 ms di mediana, rileggere 500 ordini 15 ms. Non provato su un iPad vero.
+**Note per il prossimo agente**: non spegnere la rilettura quando il WebSocket e attivo e non sostituirla con `setOrders(response.data)`: oltre i 500 ordini giornalieri toglierebbe dai tablet i piu vecchi. Effetto collaterale voluto: con password cambiata o accesso scaduto la pagina torna al login da sola entro circa 15 secondi, non piu al primo tocco. Deploy: `git pull`, `npm run build` e riavvio backend; nessuna dipendenza, migrazione o variabile. Farlo a locali chiusi, perche una nuova versione ricarica tutti i tablet entro un minuto.
+
 ### [2026-12-24 13:03 CET] - Claude Code (Claude Opus 5.6 / Anthropic)
 **Tipo**: sicurezza | sessioni | test | script VPS | documentazione
 **File toccati**:

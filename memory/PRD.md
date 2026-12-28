@@ -71,7 +71,7 @@ correttezza dei dati hanno priorita sulle funzioni decorative.
 - Frontend React, attualmente basato su Create React App/Craco.
 - Backend FastAPI in Python.
 - MongoDB come database operativo.
-- WebSocket come canale real-time principale, con polling di fallback.
+- WebSocket come canale real-time principale, con rilettura periodica di controllo.
 - File allegati nel filesystem configurato da `UPLOADS_DIR`, fuori dal
   repository in produzione.
 - Nginx davanti all'applicazione sulla VPS.
@@ -163,8 +163,8 @@ anonimo, locale, magazzino, Federico, Admin e Simone.
   richiesta il backend confronta la versione della sessione con quella salvata
   nell'account. Gli altri account continuano a lavorare. Se il database non
   risponde la richiesta fallisce, ma nessuno viene scollegato.
-- Una pagina gia aperta puo ricevere gli aggiornamenti in tempo reale finche la
-  connessione non cade; nuove connessioni e nuove richieste sono rifiutate.
+- Una pagina gia aperta torna al login entro circa 15 secondi, alla prima
+  rilettura degli ordini; nuove connessioni e nuove richieste sono rifiutate.
 - Il logout ordinario resta limitato alla scheda e non revoca il JWT. Non esiste
   ancora un comando per scollegare un account senza cambiarne la password.
 
@@ -210,8 +210,12 @@ Contratti:
   mostrato e le API di configurazione rifiutano letture e modifiche;
 - Monitor Clienti mostra gli ordini pronti soltanto nei locali configurati.
 
-WebSocket notifica le variazioni al tenant corretto. Se non e disponibile, il
-polling mantiene le pagine aggiornate senza cambiare la fonte di verita.
+WebSocket notifica le variazioni al tenant corretto. Ogni pagina rilegge inoltre
+la lista appena si collega e poi ogni 15 secondi, anche a collegamento attivo:
+un ordine creato mentre la pagina si apre, o un messaggio perso, ricompare da solo.
+La rilettura non ridisegna nulla se non ci sono differenze, non riporta gli ordini
+cancellati, non tocca i timer e conserva gli ordini oltre i 500 restituiti da
+`GET /api/orders`.
 
 Nella Cassa desktop di Flaminio una colonna fissa a destra mostra tutte le
 bevande del catalogo effettivo, con nome, sigla e contatore giornaliero. Il

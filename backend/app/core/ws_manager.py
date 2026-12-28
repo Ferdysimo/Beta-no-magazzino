@@ -48,7 +48,9 @@ class ConnectionManager:
             return
 
         disconnected = []
-        for connection in self.active_connections[restaurant_id]:
+        # Copia: una disconnessione durante l'invio accorcia la lista e farebbe
+        # saltare il dispositivo successivo.
+        for connection in list(self.active_connections[restaurant_id]):
             try:
                 await connection.send_json(message)
             except Exception as exc:

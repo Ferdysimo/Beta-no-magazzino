@@ -1,6 +1,7 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import axios from 'axios';
 import { useAuth } from './AuthContext';
+import { applyOrderEvents, reconcileOrders } from '../utils/orderSync';
 
 const OrderContext = createContext(null);
 
@@ -13,7 +14,8 @@ const WS_URL = BACKEND_URL
 const OPTIMISTIC_GUARD_MS = 3000;
 const WS_BUFFER_FLUSH_MS = 300;
 const WS_PING_INTERVAL_MS = 25000;     // keepalive ping every 25s
-const POLLING_FALLBACK_MS = 15000;      // safety-net poll every 15s
+const POLLING_FALLBACK_MS = 15000;      // safety-net poll every 15s, also while connected
+const POLLING_TIMEOUT_MS = 12000;       // a stuck poll must not overlap the next one
 
 export const OrderProvider = ({ children }) => {
   const { token, restaurant, effectiveRestaurant, canImpersonate } = useAuth();
@@ -39,6 +41,9 @@ export const OrderProvider = ({ children }) => {
   const mountedRef = useRef(true);
   const wsClosedIntentionallyRef = useRef(false);
   const wsConnectedRef = useRef(false);
+  const fetchSeqRef = useRef(0);
+  const appliedFetchSeqRef = useRef(0);
+  const pendingFetchesRef = useRef(new Set());
 
   // Keep refs in sync
   useEffect(() => { pauseUpdatesRef.current = pauseUpdates; }, [pauseUpdates]);
@@ -64,60 +69,43 @@ export const OrderProvider = ({ children }) => {
   const fetchOrdersImpl = async (forceUpdate = false) => {
     const t = tokenRef.current;
     if (!t) return;
+    // Il server può aver letto la lista prima di un evento che qui arriva mentre
+    // la risposta è in viaggio: quegli eventi vanno riapplicati alla risposta.
+    const request = { seq: ++fetchSeqRef.current, events: [] };
+    pendingFetchesRef.current.add(request);
     try {
       const response = await axios.get(`${API}/orders`, {
-        headers: { Authorization: `Bearer ${t}` }
+        headers: { Authorization: `Bearer ${t}` },
+        ...(forceUpdate ? {} : { timeout: POLLING_TIMEOUT_MS }),
       });
       if (!mountedRef.current) return;
+      // Una lettura più recente è già sullo schermo
+      if (request.seq < appliedFetchSeqRef.current) return;
 
-      if (pauseUpdatesRef.current && !forceUpdate) {
-        const currentIds = ordersRef.current.map(o => o.id).sort().join(',');
-        const newIds = response.data.map(o => o.id).sort().join(',');
-        if (currentIds !== newIds) setNewOrdersAvailable(true);
-      } else {
-        // Skip update if data hasn't changed (prevents unnecessary re-renders)
-        const prev = ordersRef.current;
-        const next = response.data;
-        const hasGuards = optimisticGuardRef.current.size > 0;
-        
-        if (!hasGuards && !forceUpdate) {
-          // Quick comparison: same length, same ids, same key fields
-          if (prev.length === next.length) {
-            const changed = next.some((o, i) => 
-              o.id !== prev[i]?.id || 
-              o.order_number !== prev[i]?.order_number ||
-              o.description !== prev[i]?.description ||
-              o.status !== prev[i]?.status ||
-              o.hidden_generale !== prev[i]?.hidden_generale ||
-              o.kitchen_completed !== prev[i]?.kitchen_completed ||
-              o.monitor_visible !== prev[i]?.monitor_visible ||
-              o.timer_started !== prev[i]?.timer_started ||
-              o.timer_paused !== prev[i]?.timer_paused
-            );
-            if (!changed) return; // Nothing changed, skip re-render
-          }
-          setOrders(next);
-          optimisticGuardRef.current.clear();
-        } else if (hasGuards && !forceUpdate) {
-          setOrders(prevOrders => {
-            const guardedIds = new Set();
-            optimisticGuardRef.current.forEach((expiry, id) => {
-              if (Date.now() <= expiry) guardedIds.add(id);
-            });
-            const serverMap = new Map(next.map(o => [o.id, o]));
-            const localGuarded = prevOrders.filter(o => guardedIds.has(o.id) && !serverMap.has(o.id));
-            const merged = next.map(o => guardedIds.has(o.id) ? (prevOrders.find(p => p.id === o.id) || o) : o);
-            return [...merged, ...localGuarded];
-          });
-        } else {
-          setOrders(next);
-          optimisticGuardRef.current.clear();
-        }
+      if (forceUpdate) {
+        appliedFetchSeqRef.current = request.seq;
+        setOrders(applyOrderEvents(response.data, request.events));
+        optimisticGuardRef.current.clear();
         setNewOrdersAvailable(false);
+        return;
       }
+
+      const guardedIds = new Set([...optimisticGuardRef.current.keys()].filter(isGuarded));
+      const reconcile = (local) => (
+        reconcileOrders(local, response.data, { events: request.events, guardedIds })
+      );
+
+      if (pauseUpdatesRef.current) {
+        if (reconcile(ordersRef.current) !== ordersRef.current) setNewOrdersAvailable(true);
+        return;
+      }
+      appliedFetchSeqRef.current = request.seq;
+      setOrders(reconcile);
+      setNewOrdersAvailable(false);
     } catch (error) {
       console.error('Error fetching orders:', error);
     } finally {
+      pendingFetchesRef.current.delete(request);
       setLoading(false);
     }
   };
@@ -138,32 +126,12 @@ export const OrderProvider = ({ children }) => {
       return;
     }
 
-    setOrders(prev => {
-      let next = [...prev];
-      for (const event of events) {
-        const { type, order, order_id } = event;
-        if (type === 'order_created') {
-          if (!next.some(o => o.id === order.id)) next = [order, ...next];
-        } else if (type === 'order_updated') {
-          // Note: do NOT skip on guard. The server's order_updated payload is
-          // authoritative and contains the full latest document. Skipping it
-          // caused stale state on other tablets when actions overlapped (e.g.
-          // Flaminio with 2 bollitori), making old kitchen_completed orders
-          // appear to "reappear" until the page was reloaded.
-          next = next.map(o => o.id === order.id ? order : o);
-        } else if (type === 'order_deleted') {
-          if (isGuarded(order_id)) continue;
-          next = next.filter(o => o.id !== order_id);
-        } else if (type === 'daily_reset') {
-          next = [];
-        }
-      }
-      return next;
-    });
+    setOrders(prev => applyOrderEvents(prev, events, isGuarded));
   };
 
   const enqueueWsEvent = (event) => {
     wsBufferRef.current.push(event);
+    pendingFetchesRef.current.forEach(request => request.events.push(event));
     if (!flushTimerRef.current) {
       flushTimerRef.current = setTimeout(() => {
         flushTimerRef.current = null;
@@ -215,20 +183,14 @@ export const OrderProvider = ({ children }) => {
       reconnectAttemptsRef.current = 0;
       wsConnectedRef.current = true;
 
-      // Stop polling when WebSocket is connected
-      if (pollingIntervalRef.current) {
-        clearInterval(pollingIntervalRef.current);
-        pollingIntervalRef.current = null;
-      }
-
       // CRITICAL: after a reconnect (network drop, server restart, midnight reset
       // broadcast missed, device wake-up, ...), re-sync state from the backend.
       // Without this, stale orders from previous days could remain in the local
       // state and appear mixed with today's new ones until the user manually
       // refreshes the page. Trigger an authoritative HTTP fetch.
-      if (wasReconnect) {
-        fetchOrdersImpl(true);
-      }
+      // Also on the FIRST connection: an order created between the initial fetch
+      // and this moment was not sent here, and would stay missing on this tablet.
+      fetchOrdersImpl(wasReconnect);
 
       // Start keepalive ping
       if (pingIntervalRef.current) clearInterval(pingIntervalRef.current);
